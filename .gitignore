@@ -5,5 +5,5 @@ build/
 __pycache__/
 .pytest_cache/
 *.exe
-g1-pedigree-core
+/g1-pedigree-core
 .env
