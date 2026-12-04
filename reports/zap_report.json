@@ -1,0 +1,227 @@
+{
+	"@programName": "ZAP",
+	"@version": "2.17.0",
+	"@generated": "Fri, 4 Dec 2026 07:04:02",
+	"created": "2026-12-04T07:04:02.473076712Z",
+	"insights":[
+		{
+			"level": "Low",
+			"reason": "Warning",
+			"site": "",
+			"key": "insight.log.error",
+			"description": "ZAP errors logged - see the zap.log file for details",
+			"statistic": "1"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://host.docker.internal:8090",
+			"key": "insight.code.2xx",
+			"description": "Percentage of responses with status code 2xx",
+			"statistic": "60"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://host.docker.internal:8090",
+			"key": "insight.code.4xx",
+			"description": "Percentage of responses with status code 4xx",
+			"statistic": "40"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://host.docker.internal:8090",
+			"key": "insight.endpoint.ctype.image/jpeg",
+			"description": "Percentage of endpoints with content type image/jpeg",
+			"statistic": "33"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://host.docker.internal:8090",
+			"key": "insight.endpoint.ctype.text/plain",
+			"description": "Percentage of endpoints with content type text/plain",
+			"statistic": "66"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://host.docker.internal:8090",
+			"key": "insight.endpoint.method.GET",
+			"description": "Percentage of endpoints with method GET",
+			"statistic": "100"
+		},
+		{
+			"level": "Info",
+			"reason": "Informational",
+			"site": "http://host.docker.internal:8090",
+			"key": "insight.endpoint.total",
+			"description": "Count of total endpoints",
+			"statistic": "3"
+		}
+	],
+	"site":[ 
+		{
+			"@name": "http://host.docker.internal:8090",
+			"@host": "host.docker.internal",
+			"@port": "8090",
+			"@ssl": "false",
+			"alerts": [ 
+				{
+					"pluginid": "10055",
+					"alertRef": "10055-5",
+					"alert": "CSP: script-src unsafe-inline",
+					"name": "CSP: script-src unsafe-inline",
+					"riskcode": "2",
+					"confidence": "3",
+					"riskdesc": "Medium (High)",
+					"desc": "<p>Content Security Policy (CSP) is an added layer of security that helps to detect and mitigate certain types of attacks. Including (but not limited to) Cross Site Scripting (XSS), and data injection attacks. These attacks are used for everything from data theft to site defacement or distribution of malware. CSP provides a set of standard HTTP headers that allow website owners to declare approved sources of content that browsers should be allowed to load on that page \u2014 covered types are JavaScript, CSS, HTML frames, fonts, images and embeddable objects such as Java applets, ActiveX, audio and video files.</p>",
+					"instances":[ 
+						{
+							"id": "1",
+							"uri": "http://host.docker.internal:8090",
+							"nodeName": "http:\/\/host.docker.internal:8090",
+							"method": "GET",
+							"param": "Content-Security-Policy",
+							"attack": "",
+							"evidence": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'",
+							"otherinfo": "script-src includes unsafe-inline."
+						}
+					],
+					"count": "1",
+					"systemic": false,
+					"solution": "<p>Ensure that your web server, application server, load balancer, etc. is properly configured to set the Content-Security-Policy header.</p>",
+					"otherinfo": "<p>script-src includes unsafe-inline.</p>",
+					"reference": "<p>https://www.w3.org/TR/CSP/</p><p>https://caniuse.com/#search=content+security+policy</p><p>https://content-security-policy.com/</p><p>https://github.com/HtmlUnit/htmlunit-csp</p><p>https://web.dev/articles/csp#resource-options</p>",
+					"cweid": "693",
+					"wascid": "15",
+					"sourceid": "1"
+				},
+				{
+					"pluginid": "10055",
+					"alertRef": "10055-6",
+					"alert": "CSP: style-src unsafe-inline",
+					"name": "CSP: style-src unsafe-inline",
+					"riskcode": "2",
+					"confidence": "3",
+					"riskdesc": "Medium (High)",
+					"desc": "<p>Content Security Policy (CSP) is an added layer of security that helps to detect and mitigate certain types of attacks. Including (but not limited to) Cross Site Scripting (XSS), and data injection attacks. These attacks are used for everything from data theft to site defacement or distribution of malware. CSP provides a set of standard HTTP headers that allow website owners to declare approved sources of content that browsers should be allowed to load on that page \u2014 covered types are JavaScript, CSS, HTML frames, fonts, images and embeddable objects such as Java applets, ActiveX, audio and video files.</p>",
+					"instances":[ 
+						{
+							"id": "3",
+							"uri": "http://host.docker.internal:8090",
+							"nodeName": "http:\/\/host.docker.internal:8090",
+							"method": "GET",
+							"param": "Content-Security-Policy",
+							"attack": "",
+							"evidence": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'",
+							"otherinfo": "style-src includes unsafe-inline."
+						}
+					],
+					"count": "1",
+					"systemic": false,
+					"solution": "<p>Ensure that your web server, application server, load balancer, etc. is properly configured to set the Content-Security-Policy header.</p>",
+					"otherinfo": "<p>style-src includes unsafe-inline.</p>",
+					"reference": "<p>https://www.w3.org/TR/CSP/</p><p>https://caniuse.com/#search=content+security+policy</p><p>https://content-security-policy.com/</p><p>https://github.com/HtmlUnit/htmlunit-csp</p><p>https://web.dev/articles/csp#resource-options</p>",
+					"cweid": "693",
+					"wascid": "15",
+					"sourceid": "6"
+				},
+				{
+					"pluginid": "10109",
+					"alertRef": "10109",
+					"alert": "Modern Web Application",
+					"name": "Modern Web Application",
+					"riskcode": "0",
+					"confidence": "2",
+					"riskdesc": "Informational (Medium)",
+					"desc": "<p>The application appears to be a modern web application. If you need to explore it automatically then the Client Spider may well be more effective than the standard one.</p>",
+					"instances":[ 
+						{
+							"id": "5",
+							"uri": "http://host.docker.internal:8090",
+							"nodeName": "http:\/\/host.docker.internal:8090",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "<script>\nfunction applyTheme(theme) {\n  document.documentElement.setAttribute('data-theme', theme);\n  localStorage.setItem('pedigree-theme', theme);\n  const btn = document.getElementById('themeToggle');\n  if (btn) btn.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';\n}\nfunction toggleTheme() {\n  const cur = document.documentElement.getAttribute('data-theme') || 'dark';\n  applyTheme(cur === 'dark' ? 'light' : 'dark');\n}\n(function initTheme() {\n  const saved = localStorage.getItem('pedigree-theme');\n  if (saved === 'light' || saved === 'dark') {\n    applyTheme(saved);\n  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {\n    applyTheme('light');\n  } else {\n    applyTheme('dark');\n  }\n})();\n\nconst api = async (path, opts = {}) => {\n  const key = document.getElementById('apiKey').value.trim();\n  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});\n  if (key) headers['X-API-Key'] = key;\n  const res = await fetch(path, Object.assign({}, opts, { headers }));\n  const data = await res.json().catch(() => ({}));\n  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));\n  return data;\n};\n\nfunction showTab(name) {\n  ['records','chain','cascade','absence','evidence'].forEach(t => {\n    document.getElementById('view-' + t).classList.toggle('hidden', t !== name);\n    document.getElementById('tab-' + t).classList.toggle('active', t === name);\n  });\n}\n\nasync function refreshAll() {\n  try {\n    const h = await fetch('/healthz').then(r => r.json());\n    document.getElementById('st-health').textContent = h.status.toUpperCase();\n    document.getElementById('st-records').textContent = h.records_count;\n    document.getElementById('st-worm').textContent = h.worm_entries;\n    document.getElementById('st-mode').textContent = h.verify_mode;\n  } catch (e) {}\n\n  try {\n    const rec = await api('/v1/records');\n    const tb = document.getElementById('recordsBody');\n    tb.innerHTML = '';\n    (rec.records || []).forEach(r => {\n      const p = r.payload;\n      const tr = document.createElement('tr');\n      const statusBadge = r.revoked ? '<span class=\"badge revoked\">REVOKED</span>' : '<span class=\"badge ok\">ACTIVE</span>';\n      const provBadge = p.classification.provenance_basis === 'declared'\n        ? '<span class=\"badge warn\">DECLARED (external)</span>'\n        : '<span class=\"badge ok\">EXAMINED</span>';\n      tr.innerHTML = `<td class=\"mono\">${p.record_id}</td>\n        <td>${p.derivative.artifact_class}</td>\n        <td>${p.classification.level}</td>\n        <td>${provBadge}</td>\n        <td class=\"mono\">${p.authority.human_id}</td>\n        <td>${statusBadge}</td>\n        <td><button onclick=\"openChain('${p.record_id}')\">Chain</button></td>`;\n      tb.appendChild(tr);\n    });\n  } catch (e) { console.error(e); }\n\n  try {\n    const ab = await api('/v1/absence/report');\n    const tb = document.getElementById('absenceBody');\n    tb.innerHTML = '';\n    (ab.entries || []).forEach(e => {\n      const tr = document.createElement('tr');\n      tr.innerHTML = `<td class=\"mono\">${e.detected_at}</td><td>${e.store_type}</td>\n        <td class=\"mono\">${e.locator.system}:${e.locator.store}:${e.locator.key}</td><td>${e.details || ''}</td>`;\n      tb.appendChild(tr);\n    });\n  } catch (e) {}\n\n  try {\n    const ev = await api('/v1/evidence');\n    const tb = document.getElementById('evidenceBody');\n    tb.innerHTML = '';\n    (ev.entries || []).slice().reverse().forEach(e => {\n      const tr = document.createElement('tr');\n      tr.innerHTML = `<td>${e.seq}</td><td class=\"mono\">${e.timestamp}</td><td>${e.event_type}</td>\n        <td class=\"mono\">${e.entry_hash.slice(0,18)}...</td><td class=\"mono\">${e.key_id}</td>`;\n      tb.appendChild(tr);\n    });\n  } catch (e) {}\n}\n\nfunction openChain(id) {\n  document.getElementById('chainRecordId').value = id;\n  showTab('chain');\n  loadChain();\n}\n\nfunction renderNode(n) {\n  const badge = n.status === 'valid' ? '<span class=\"badge ok\">VALID</span>'\n    : n.status === 'external_claim' ? '<span class=\"badge warn\">EXTERNAL CLAIM</span>'\n    : `<span class=\"badge revoked\">${(n.status || 'UNKNOWN').toUpperCase()}</span>`;\n  const model = n.transform && n.transform.transformer && n.transform.transformer.model_id ? ` \u00B7 model=${n.transform.transformer.model_id}` : '';\n  const human = n.authority ? ` \u00B7 human=${n.authority.human_id}` : '';\n  let html = `<div class=\"tree-node\">\n    <div><strong>${n.ref_type}</strong> <span class=\"mono\">${n.ref_id}</span> ${badge}</div>\n    <div style=\"color:var(--muted);font-size:12px;margin-top:4px;\">\n      class=${n.artifact_class || '-'} \u00B7 level=${n.classification || '-'} \u00B7 basis=${n.provenance_basis || '-'}${model}${human}\n    </div>`;\n  (n.sources || []).forEach(c => { html += renderNode(c); });\n  html += '</div>';\n  return html;\n}\n\nasync function loadChain() {\n  const id = document.getElementById('chainRecordId').value.trim();\n  if (!id) return;\n  try {\n    const tree = await api('/v1/ancestry/' + encodeURIComponent(id));\n    document.getElementById('chainContainer').innerHTML = renderNode(tree);\n  } catch (e) {\n    document.getElementById('chainContainer').innerHTML = `<pre>${e.message}</pre>`;\n  }\n}\n\nasync function previewDescendants() {\n  const ref = document.getElementById('cascadeSource').value.trim();\n  if (!ref) return;\n  try {\n    const res = await api('/v1/descendants/' + encodeURIComponent(ref));\n    document.getElementById('cascadeOutput').innerHTML = `<pre>${JSON.stringify(res, null, 2)}</pre>`;\n  } catch (e) {\n    document.getElementById('cascadeOutput').innerHTML = `<pre>${e.message}</pre>`;\n  }\n}\n\nasync function executeRevoke() {\n  const source_ref = document.getElementById('cascadeSource').value.trim();\n  const reason = document.getElementById('cascadeReason').value.trim();\n  const authorizing_human = document.getElementById('cascadeHuman').value.trim();\n  try {\n    const res = await api('/v1/revoke', { method: 'POST', body: JSON.stringify({ source_ref, reason, authorizing_human }) });\n    document.getElementById('cascadeOutput').innerHTML = `<pre>${JSON.stringify(res, null, 2)}</pre>`;\n    refreshAll();\n  } catch (e) {\n    document.getElementById('cascadeOutput').innerHTML = `<pre>${e.message}</pre>`;\n  }\n}\n\nasync function verifyWorm() {\n  try {\n    const res = await api('/v1/evidence/verify');\n    document.getElementById('wormVerifyBadge').innerHTML = res.verified\n      ? `<span class=\"badge ok\">VERIFIED (${res.entries_checked} entries)</span>`\n      : `<span class=\"badge revoked\">FAILED: ${res.error}</span>`;\n  } catch (e) {\n    document.getElementById('wormVerifyBadge').innerHTML = `<span class=\"badge revoked\">${e.message}</span>`;\n  }\n}\n\nrefreshAll();\n</script>",
+							"otherinfo": "No links have been found while there are scripts, which is an indication that this is a modern web application."
+						}
+					],
+					"count": "1",
+					"systemic": false,
+					"solution": "<p>This is an informational alert and so no changes are required.</p>",
+					"otherinfo": "<p>No links have been found while there are scripts, which is an indication that this is a modern web application.</p>",
+					"reference": "",
+					"cweid": "-1",
+					"wascid": "-1",
+					"sourceid": "6"
+				},
+				{
+					"pluginid": "10049",
+					"alertRef": "10049-3",
+					"alert": "Storable and Cacheable Content",
+					"name": "Storable and Cacheable Content",
+					"riskcode": "0",
+					"confidence": "2",
+					"riskdesc": "Informational (Medium)",
+					"desc": "<p>The response contents are storable by caching components such as proxy servers, and may be retrieved directly from the cache, rather than from the origin server by the caching servers, in response to similar requests from other users. If the response data is sensitive, personal or user-specific, this may result in sensitive information being leaked. In some cases, this may even result in a user gaining complete control of the session of another user, depending on the configuration of the caching components in use in their environment. This is primarily an issue where \"shared\" caching servers such as \"proxy\" caches are configured on the local network. This configuration is typically found in corporate or educational environments, for instance.</p>",
+					"instances":[ 
+						{
+							"id": "7",
+							"uri": "http://host.docker.internal:8090",
+							"nodeName": "http:\/\/host.docker.internal:8090",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "",
+							"otherinfo": "In the absence of an explicitly specified caching lifetime directive in the response, a liberal lifetime heuristic of 1 year was assumed. This is permitted by rfc7234."
+						},
+						{
+							"id": "10",
+							"uri": "http://host.docker.internal:8090/g1_logo.jpg",
+							"nodeName": "http:\/\/host.docker.internal:8090\/g1_logo.jpg",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "",
+							"otherinfo": "In the absence of an explicitly specified caching lifetime directive in the response, a liberal lifetime heuristic of 1 year was assumed. This is permitted by rfc7234."
+						},
+						{
+							"id": "9",
+							"uri": "http://host.docker.internal:8090/robots.txt",
+							"nodeName": "http:\/\/host.docker.internal:8090\/robots.txt",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "",
+							"otherinfo": "In the absence of an explicitly specified caching lifetime directive in the response, a liberal lifetime heuristic of 1 year was assumed. This is permitted by rfc7234."
+						},
+						{
+							"id": "0",
+							"uri": "http://host.docker.internal:8090/sitemap.xml",
+							"nodeName": "http:\/\/host.docker.internal:8090\/sitemap.xml",
+							"method": "GET",
+							"param": "",
+							"attack": "",
+							"evidence": "",
+							"otherinfo": "In the absence of an explicitly specified caching lifetime directive in the response, a liberal lifetime heuristic of 1 year was assumed. This is permitted by rfc7234."
+						}
+					],
+					"count": "4",
+					"systemic": false,
+					"solution": "<p>Validate that the response does not contain sensitive, personal or user-specific information. If it does, consider the use of the following HTTP response headers, to limit, or prevent the content being stored and retrieved from the cache by another user:</p><p>Cache-Control: no-cache, no-store, must-revalidate, private</p><p>Pragma: no-cache</p><p>Expires: 0</p><p>This configuration directs both HTTP 1.0 and HTTP 1.1 compliant caching servers to not store the response, and to not retrieve the response (without validation) from the cache, in response to a similar request.</p>",
+					"otherinfo": "<p>In the absence of an explicitly specified caching lifetime directive in the response, a liberal lifetime heuristic of 1 year was assumed. This is permitted by rfc7234.</p>",
+					"reference": "<p>https://datatracker.ietf.org/doc/html/rfc7234</p><p>https://datatracker.ietf.org/doc/html/rfc7231</p><p>https://www.w3.org/Protocols/rfc2616/rfc2616-sec13.html</p>",
+					"cweid": "524",
+					"wascid": "13",
+					"sourceid": "6"
+				}
+			]
+		}
+	],
+	"sequences":[
+	]
+
+}

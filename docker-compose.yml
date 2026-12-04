@@ -23,7 +23,7 @@ services:
     volumes:
       - pedigree_data:/data
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
+      test: ["CMD", "/usr/local/bin/g1-pedigree-core", "--healthcheck"]
       interval: 5s
       timeout: 3s
       retries: 12

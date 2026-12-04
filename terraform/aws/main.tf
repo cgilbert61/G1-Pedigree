@@ -23,3 +23,28 @@ resource "aws_s3_bucket" "pedigree_worm_archive" {
   bucket              = "${var.project_prefix}-worm-evidence-archive"
   object_lock_enabled = true
 }
+
+resource "aws_s3_bucket_public_access_block" "pedigree_worm_archive" {
+  bucket                  = aws_s3_bucket.pedigree_worm_archive.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "pedigree_worm_archive" {
+  bucket = aws_s3_bucket.pedigree_worm_archive.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "pedigree_worm_archive" {
+  bucket = aws_s3_bucket.pedigree_worm_archive.id
+  rule {
+    apply_server_side_encryption_by_default {
+      kms_master_key_id = aws_kms_key.pedigree_signer.arn
+      sse_algorithm     = "aws:kms"
+    }
+  }
+}

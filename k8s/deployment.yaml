@@ -15,9 +15,33 @@ spec:
       labels:
         app: g1-pedigree-core
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: core
-          image: ghcr.io/g1163rt/g1-pedigree-core:latest
+          image: ghcr.io/g1163rt/g1-pedigree-core:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
           ports:
             - containerPort: 8090
               name: http
@@ -36,11 +60,8 @@ spec:
               value: "core"
             - name: ENABLE_DEMO_BOOTSTRAP
               value: "false"
-            - name: PEDIGREE_ADMIN_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: g1-pedigree-tokens
-                  key: admin_token
+            - name: PEDIGREE_TOKENS_DIR
+              value: "/etc/pedigree/secrets"
           readinessProbe:
             httpGet:
               path: /healthz
@@ -56,10 +77,16 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: secrets
+              mountPath: /etc/pedigree/secrets
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: g1-pedigree-data
+        - name: secrets
+          secret:
+            secretName: g1-pedigree-tokens
 ---
 apiVersion: v1
 kind: Service
@@ -73,3 +100,26 @@ spec:
     - port: 8090
       targetPort: 8090
       name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: g1-pedigree-netpol
+  namespace: g1-pedigree
+spec:
+  podSelector:
+    matchLabels:
+      app: g1-pedigree-core
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8090
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 443
+        - protocol: UDP
+          port: 53

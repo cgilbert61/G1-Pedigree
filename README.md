@@ -13,6 +13,7 @@
 [![Storage](https://img.shields.io/badge/WAL-Atomic%20Signed%20NDJSON-orange.svg)](internal/store/store.go)
 [![WORM](https://img.shields.io/badge/Evidence-Hash--Chained%20WORM-purple.svg)](internal/worm/worm.go)
 [![Security](https://img.shields.io/badge/Security-Fail--Closed%20RBAC-red.svg)](SECURITY.md)
+[![Federal DevSecOps](https://img.shields.io/badge/Federal%20DevSecOps-8%2F8%20Gates%20PASS-brightgreen.svg)](docs/federal_devsecops_compliance_report.md)
 
 **Cryptographic derivation-record issuance, fail-closed point-of-use verification, and atomic cascading revocation for AI data pipelines, vector stores, and agent memory.**
 
