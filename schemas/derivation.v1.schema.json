@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://g1163rt.ai/schemas/pedigree/derivation.v1.schema.json",
+  "title": "G1 Pedigree Derivation Record Payload v1",
+  "description": "Payload schema for application/vnd.g1.derivation.v1+json inside a DSSE Ed25519 envelope.",
+  "type": "object",
+  "required": [
+    "record_id",
+    "record_version",
+    "derivative",
+    "sources",
+    "sources_root",
+    "source_count",
+    "transform",
+    "authority",
+    "classification",
+    "validity",
+    "signer"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "UUIDv7 unique identifier for this derivation record."
+    },
+    "record_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "derivative": {
+      "type": "object",
+      "required": ["artifact_class", "content_sha256", "size_bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "artifact_class": {
+          "type": "string",
+          "enum": [
+            "chunk",
+            "embedding",
+            "summary",
+            "extraction",
+            "memory_entry",
+            "dataset",
+            "output",
+            "index_snapshot"
+          ]
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "batch_mode": {
+          "type": "string",
+          "enum": ["single", "batch"],
+          "default": "single"
+        },
+        "items_root": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "item_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "locator": {
+          "type": ["object", "null"],
+          "required": ["system", "store", "key"],
+          "additionalProperties": false,
+          "properties": {
+            "system": { "type": "string", "minLength": 1 },
+            "store": { "type": "string", "minLength": 1 },
+            "key": { "type": "string", "minLength": 1 }
+          }
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["ref_type", "ref_id", "content_sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "ref_type": {
+            "type": "string",
+            "enum": ["docket_record", "derivation_record", "external"]
+          },
+          "ref_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "declared_classification": {
+            "type": "string"
+          },
+          "declared_handling_terms": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "sources_root": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "transform": {
+      "type": "object",
+      "required": ["class", "transformer", "pipeline_run_id", "parameters_hash"],
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "type": "string",
+          "enum": [
+            "chunk",
+            "embed",
+            "summarize",
+            "extract",
+            "memory_write",
+            "dataset_assembly",
+            "generate",
+            "redact",
+            "translate",
+            "aggregate"
+          ]
+        },
+        "transformer": {
+          "type": "object",
+          "required": ["service_id", "service_version"],
+          "additionalProperties": false,
+          "properties": {
+            "service_id": { "type": "string", "minLength": 1 },
+            "service_version": { "type": "string", "minLength": 1 },
+            "model_id": { "type": ["string", "null"] },
+            "model_version": { "type": ["string", "null"] }
+          }
+        },
+        "pipeline_run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "authority": {
+      "type": "object",
+      "required": ["type", "ref", "human_id"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["execution_grant", "delegation", "standing_class", "human"]
+        },
+        "ref": { "type": "string", "minLength": 1 },
+        "human_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "classification": {
+      "type": "object",
+      "required": ["level", "handling_terms", "provenance_basis"],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED", "SECRET"]
+        },
+        "handling_terms": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "provenance_basis": {
+          "type": "string",
+          "enum": ["examined", "declared"]
+        }
+      }
+    },
+    "validity": {
+      "type": "object",
+      "required": [
+        "issued_at",
+        "expires_at",
+        "expiry_basis",
+        "sources_verified_at_issuance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "issued_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "expiry_basis": { "type": "string", "enum": ["inherited", "defaulted"] },
+        "sources_verified_at_issuance": { "type": "boolean" }
+      }
+    },
+    "signer": {
+      "type": "object",
+      "required": ["signer_id", "key_id"],
+      "additionalProperties": false,
+      "properties": {
+        "signer_id": { "type": "string", "minLength": 1 },
+        "key_id": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: g1-pedigree
+description: G1 Pedigree — Cryptographic derivation-record core and cascade verifier by G1163RT Security Labs
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

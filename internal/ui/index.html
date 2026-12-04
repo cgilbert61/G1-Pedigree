@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>G1 Pedigree — Provenance &amp; Cascade Console</title>
+<style>
+  :root,
+  :root[data-theme="dark"] {
+    --bg: #0b0f17;
+    --bg-sub: #0e1420;
+    --panel: #121826;
+    --panel-alt: #0e1422;
+    --input-bg: #0d1320;
+    --code-bg: #090d16;
+    --border: #232d42;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --btn-bg: #172338;
+    --btn-active: #1e3a5f;
+    --btn-primary: #0c4a6e;
+    --btn-primary-text: #e6edf7;
+    --btn-danger-bg: #3b1219;
+    --btn-danger-border: #7f1d1d;
+    --btn-danger-text: #fecaca;
+    --ok-bg: #052e16; --ok-text: #86efac; --ok-border: #166534;
+    --rev-bg: #450a0a; --rev-text: #fca5a5; --rev-border: #991b1b;
+    --warn-bg: #451a03; --warn-text: #fcd34d; --warn-border: #92400e;
+    --logo-ring: rgba(255, 255, 255, 0.14);
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6fa;
+    --bg-sub: #ffffff;
+    --panel: #ffffff;
+    --panel-alt: #f8fafc;
+    --input-bg: #ffffff;
+    --code-bg: #f1f5f9;
+    --border: #d8e0ec;
+    --text: #0f172a;
+    --muted: #52627a;
+    --accent: #0284c7;
+    --btn-bg: #f1f5f9;
+    --btn-active: #e0f2fe;
+    --btn-primary: #0284c7;
+    --btn-primary-text: #ffffff;
+    --btn-danger-bg: #fee2e2;
+    --btn-danger-border: #ef4444;
+    --btn-danger-text: #991b1b;
+    --ok-bg: #dcfce7; --ok-text: #166534; --ok-border: #86efac;
+    --rev-bg: #fee2e2; --rev-text: #991b1b; --rev-border: #fca5a5;
+    --warn-bg: #fef3c7; --warn-text: #92400e; --warn-border: #fcd34d;
+    --logo-ring: rgba(15, 23, 42, 0.12);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); transition: background 0.15s ease, color 0.15s ease; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .g1-logo { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; background: #ffffff; padding: 2px; border: 1px solid var(--logo-ring); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); }
+  .brand-title h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+  .brand-title h1 span { color: var(--accent); }
+  .brand-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .auth-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input, select, button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; }
+  button { cursor: pointer; background: var(--btn-bg); font-weight: 500; }
+  button:hover { border-color: var(--accent); }
+  button.danger { background: var(--btn-danger-bg); border-color: var(--btn-danger-border); color: var(--btn-danger-text); }
+  button.primary { background: var(--btn-primary); border-color: var(--accent); color: var(--btn-primary-text); }
+  nav { display: flex; gap: 6px; padding: 10px 24px; background: var(--bg-sub); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  nav button.active { background: var(--btn-active); border-color: var(--accent); }
+  main { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
+  .revoked { background: var(--rev-bg); color: var(--rev-text); border: 1px solid var(--rev-border); }
+  .warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .tree-node { margin-left: 22px; padding: 8px 12px; border-left: 2px solid var(--border); margin-top: 8px; background: var(--panel-alt); border-radius: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+  .stat .label { color: var(--muted); font-size: 12px; }
+  .stat .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  pre { background: var(--code-bg); padding: 12px; border-radius: 6px; overflow: auto; font-size: 12px; border: 1px solid var(--border); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/g1_logo.jpg" alt="G1163RT Security Labs Logo" class="g1-logo" />
+    <div class="brand-title">
+      <h1><span>G1 Pedigree</span> · Provenance &amp; Cascade Console</h1>
+      <div class="brand-sub">G1163RT Security Labs · DSSE Ed25519 Derivation Attestation</div>
+    </div>
+  </div>
+  <div class="auth-bar">
+    <span style="color:var(--muted);font-size:12px;">API Key:</span>
+    <input id="apiKey" type="password" value="demo-admin-key" style="width:170px" />
+    <button id="themeToggle" onclick="toggleTheme()" title="Switch Light / Dark theme">Light Mode</button>
+    <button class="primary" onclick="refreshAll()">Refresh</button>
+  </div>
+</header>
+<nav>
+  <button id="tab-records" class="active" onclick="showTab('records')">Record Browser</button>
+  <button id="tab-chain" onclick="showTab('chain')">Ancestry Chain Viewer</button>
+  <button id="tab-cascade" onclick="showTab('cascade')">Cascade Console</button>
+  <button id="tab-absence" onclick="showTab('absence')">Absence Report</button>
+  <button id="tab-evidence" onclick="showTab('evidence')">WORM Evidence &amp; Sinks</button>
+</nav>
+<main>
+  <div class="grid" id="healthBar">
+    <div class="stat"><div class="label">Service Status</div><div class="val" id="st-health">...</div></div>
+    <div class="stat"><div class="label">Derivation Records</div><div class="val" id="st-records">0</div></div>
+    <div class="stat"><div class="label">WORM Evidence Entries</div><div class="val" id="st-worm">0</div></div>
+    <div class="stat"><div class="label">Verify Mode</div><div class="val" id="st-mode">...</div></div>
+  </div>
+
+  <section id="view-records" class="card">
+    <h3>Derivation Records</h3>
+    <table>
+      <thead><tr><th>Record ID</th><th>Class</th><th>Classification</th><th>Provenance</th><th>Human Authority</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody id="recordsBody"></tbody>
+    </table>
+  </section>
+
+  <section id="view-chain" class="card hidden">
+    <h3>Ancestry Chain Viewer</h3>
+    <div style="display:flex;gap:8px;margin-bottom:12px;">
+      <input id="chainRecordId" placeholder="Enter derivation record_id (UUIDv7)" style="flex:1" />
+      <button class="primary" onclick="loadChain()">Inspect Ancestry</button>
+    </div>
+    <div id="chainContainer"></div>
+  </section>
+
+  <section id="view-cascade" class="card hidden">
+    <h3>Cascade Revocation Console</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      <input id="cascadeSource" placeholder="Source ref (e.g. docket_record:doc-001 or record_id)" style="flex:1;min-width:240px" />
+      <input id="cascadeReason" placeholder="Revocation reason" style="flex:1;min-width:200px" />
+      <input id="cascadeHuman" placeholder="Authorizing human" value="secops-lead@g1163rt.ai" style="width:200px" />
+      <button onclick="previewDescendants()">Preview Descendants</button>
+      <button class="danger" onclick="executeRevoke()">Execute Cascade Revoke</button>
+    </div>
+    <div id="cascadeOutput"></div>
+  </section>
+
+  <section id="view-absence" class="card hidden">
+    <h3>Shadow-Pipeline Absence Report</h3>
+    <p style="color:var(--muted);font-size:13px;">Derivatives discovered in integrated stores carrying no Pedigree derivation record.</p>
+    <table>
+      <thead><tr><th>Detected At</th><th>Store Type</th><th>Locator</th><th>Details</th></tr></thead>
+      <tbody id="absenceBody"></tbody>
+    </table>
+  </section>
+
+  <section id="view-evidence" class="card hidden">
+    <h3>WORM Evidence Log (Hash-Chained · Ed25519 Signed)</h3>
+    <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;">
+      <button class="primary" onclick="verifyWorm()">Verify Hash Chain</button>
+      <span id="wormVerifyBadge"></span>
+    </div>
+    <table>
+      <thead><tr><th>Seq</th><th>Timestamp</th><th>Event</th><th>Entry Hash</th><th>Key ID</th></tr></thead>
+      <tbody id="evidenceBody"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('pedigree-theme', theme);
+  const btn = document.getElementById('themeToggle');
+  if (btn) btn.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+}
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+(function initTheme() {
+  const saved = localStorage.getItem('pedigree-theme');
+  if (saved === 'light' || saved === 'dark') {
+    applyTheme(saved);
+  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+    applyTheme('light');
+  } else {
+    applyTheme('dark');
+  }
+})();
+
+const api = async (path, opts = {}) => {
+  const key = document.getElementById('apiKey').value.trim();
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  if (key) headers['X-API-Key'] = key;
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+};
+
+function showTab(name) {
+  ['records','chain','cascade','absence','evidence'].forEach(t => {
+    document.getElementById('view-' + t).classList.toggle('hidden', t !== name);
+    document.getElementById('tab-' + t).classList.toggle('active', t === name);
+  });
+}
+
+async function refreshAll() {
+  try {
+    const h = await fetch('/healthz').then(r => r.json());
+    document.getElementById('st-health').textContent = h.status.toUpperCase();
+    document.getElementById('st-records').textContent = h.records_count;
+    document.getElementById('st-worm').textContent = h.worm_entries;
+    document.getElementById('st-mode').textContent = h.verify_mode;
+  } catch (e) {}
+
+  try {
+    const rec = await api('/v1/records');
+    const tb = document.getElementById('recordsBody');
+    tb.innerHTML = '';
+    (rec.records || []).forEach(r => {
+      const p = r.payload;
+      const tr = document.createElement('tr');
+      const statusBadge = r.revoked ? '<span class="badge revoked">REVOKED</span>' : '<span class="badge ok">ACTIVE</span>';
+      const provBadge = p.classification.provenance_basis === 'declared'
+        ? '<span class="badge warn">DECLARED (external)</span>'
+        : '<span class="badge ok">EXAMINED</span>';
+      tr.innerHTML = `<td class="mono">${p.record_id}</td>
+        <td>${p.derivative.artifact_class}</td>
+        <td>${p.classification.level}</td>
+        <td>${provBadge}</td>
+        <td class="mono">${p.authority.human_id}</td>
+        <td>${statusBadge}</td>
+        <td><button onclick="openChain('${p.record_id}')">Chain</button></td>`;
+      tb.appendChild(tr);
+    });
+  } catch (e) { console.error(e); }
+
+  try {
+    const ab = await api('/v1/absence/report');
+    const tb = document.getElementById('absenceBody');
+    tb.innerHTML = '';
+    (ab.entries || []).forEach(e => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td class="mono">${e.detected_at}</td><td>${e.store_type}</td>
+        <td class="mono">${e.locator.system}:${e.locator.store}:${e.locator.key}</td><td>${e.details || ''}</td>`;
+      tb.appendChild(tr);
+    });
+  } catch (e) {}
+
+  try {
+    const ev = await api('/v1/evidence');
+    const tb = document.getElementById('evidenceBody');
+    tb.innerHTML = '';
+    (ev.entries || []).slice().reverse().forEach(e => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${e.seq}</td><td class="mono">${e.timestamp}</td><td>${e.event_type}</td>
+        <td class="mono">${e.entry_hash.slice(0,18)}...</td><td class="mono">${e.key_id}</td>`;
+      tb.appendChild(tr);
+    });
+  } catch (e) {}
+}
+
+function openChain(id) {
+  document.getElementById('chainRecordId').value = id;
+  showTab('chain');
+  loadChain();
+}
+
+function renderNode(n) {
+  const badge = n.status === 'valid' ? '<span class="badge ok">VALID</span>'
+    : n.status === 'external_claim' ? '<span class="badge warn">EXTERNAL CLAIM</span>'
+    : `<span class="badge revoked">${(n.status || 'UNKNOWN').toUpperCase()}</span>`;
+  const model = n.transform && n.transform.transformer && n.transform.transformer.model_id ? ` · model=${n.transform.transformer.model_id}` : '';
+  const human = n.authority ? ` · human=${n.authority.human_id}` : '';
+  let html = `<div class="tree-node">
+    <div><strong>${n.ref_type}</strong> <span class="mono">${n.ref_id}</span> ${badge}</div>
+    <div style="color:var(--muted);font-size:12px;margin-top:4px;">
+      class=${n.artifact_class || '-'} · level=${n.classification || '-'} · basis=${n.provenance_basis || '-'}${model}${human}
+    </div>`;
+  (n.sources || []).forEach(c => { html += renderNode(c); });
+  html += '</div>';
+  return html;
+}
+
+async function loadChain() {
+  const id = document.getElementById('chainRecordId').value.trim();
+  if (!id) return;
+  try {
+    const tree = await api('/v1/ancestry/' + encodeURIComponent(id));
+    document.getElementById('chainContainer').innerHTML = renderNode(tree);
+  } catch (e) {
+    document.getElementById('chainContainer').innerHTML = `<pre>${e.message}</pre>`;
+  }
+}
+
+async function previewDescendants() {
+  const ref = document.getElementById('cascadeSource').value.trim();
+  if (!ref) return;
+  try {
+    const res = await api('/v1/descendants/' + encodeURIComponent(ref));
+    document.getElementById('cascadeOutput').innerHTML = `<pre>${JSON.stringify(res, null, 2)}</pre>`;
+  } catch (e) {
+    document.getElementById('cascadeOutput').innerHTML = `<pre>${e.message}</pre>`;
+  }
+}
+
+async function executeRevoke() {
+  const source_ref = document.getElementById('cascadeSource').value.trim();
+  const reason = document.getElementById('cascadeReason').value.trim();
+  const authorizing_human = document.getElementById('cascadeHuman').value.trim();
+  try {
+    const res = await api('/v1/revoke', { method: 'POST', body: JSON.stringify({ source_ref, reason, authorizing_human }) });
+    document.getElementById('cascadeOutput').innerHTML = `<pre>${JSON.stringify(res, null, 2)}</pre>`;
+    refreshAll();
+  } catch (e) {
+    document.getElementById('cascadeOutput').innerHTML = `<pre>${e.message}</pre>`;
+  }
+}
+
+async function verifyWorm() {
+  try {
+    const res = await api('/v1/evidence/verify');
+    document.getElementById('wormVerifyBadge').innerHTML = res.verified
+      ? `<span class="badge ok">VERIFIED (${res.entries_checked} entries)</span>`
+      : `<span class="badge revoked">FAILED: ${res.error}</span>`;
+  } catch (e) {
+    document.getElementById('wormVerifyBadge').innerHTML = `<span class="badge revoked">${e.message}</span>`;
+  }
+}
+
+refreshAll();
+</script>
+</body>
+</html>

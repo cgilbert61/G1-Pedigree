@@ -1,0 +1,58 @@
+services:
+  pedigree-core:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: g1-pedigree-core
+    profiles: ["core", "demo"]
+    ports:
+      - "${PEDIGREE_PORT:-8090}:8090"
+    environment:
+      PEDIGREE_LISTEN_ADDR: ":8090"
+      PEDIGREE_DATA_DIR: "/data"
+      PEDIGREE_VERIFY_MODE: "${PEDIGREE_VERIFY_MODE:-enforce}"
+      PEDIGREE_MAX_CHAIN_DEPTH: "${PEDIGREE_MAX_CHAIN_DEPTH:-32}"
+      PEDIGREE_DEFAULT_TTL_HOURS: "${PEDIGREE_DEFAULT_TTL_HOURS:-720}"
+      PROFILE: "${PROFILE:-demo}"
+      ENABLE_DEMO_BOOTSTRAP: "${ENABLE_DEMO_BOOTSTRAP:-true}"
+      PEDIGREE_ADMIN_TOKEN: "${PEDIGREE_ADMIN_TOKEN:-}"
+      PEDIGREE_OPERATOR_TOKEN: "${PEDIGREE_OPERATOR_TOKEN:-}"
+      PEDIGREE_AUDITOR_TOKEN: "${PEDIGREE_AUDITOR_TOKEN:-}"
+      PEDIGREE_PIPELINE_TOKEN: "${PEDIGREE_PIPELINE_TOKEN:-}"
+      PEDIGREE_VERIFIER_TOKEN: "${PEDIGREE_VERIFIER_TOKEN:-}"
+    volumes:
+      - pedigree_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  pgvector:
+    image: pgvector/pgvector:pg16
+    container_name: g1-pedigree-pgvector
+    profiles: ["stores", "demo"]
+    environment:
+      POSTGRES_USER: pedigree
+      POSTGRES_PASSWORD: pedigree_dev_password
+      POSTGRES_DB: pedigree_vectors
+    ports:
+      - "${PGVECTOR_PORT:-5439}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pedigree -d pedigree_vectors"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    container_name: g1-pedigree-qdrant
+    profiles: ["stores", "demo"]
+    ports:
+      - "${QDRANT_PORT:-6339}:6333"
+    restart: unless-stopped
+
+volumes:
+  pedigree_data:

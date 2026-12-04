@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: g1-pedigree-core
+  namespace: g1-pedigree
+  labels:
+    app: g1-pedigree-core
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: g1-pedigree-core
+  template:
+    metadata:
+      labels:
+        app: g1-pedigree-core
+    spec:
+      containers:
+        - name: core
+          image: ghcr.io/g1163rt/g1-pedigree-core:latest
+          ports:
+            - containerPort: 8090
+              name: http
+          env:
+            - name: PEDIGREE_LISTEN_ADDR
+              value: ":8090"
+            - name: PEDIGREE_DATA_DIR
+              value: "/data"
+            - name: PEDIGREE_VERIFY_MODE
+              value: "enforce"
+            - name: PEDIGREE_MAX_CHAIN_DEPTH
+              value: "32"
+            - name: PEDIGREE_DEFAULT_TTL_HOURS
+              value: "720"
+            - name: PROFILE
+              value: "core"
+            - name: ENABLE_DEMO_BOOTSTRAP
+              value: "false"
+            - name: PEDIGREE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: g1-pedigree-tokens
+                  key: admin_token
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: g1-pedigree-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: g1-pedigree-core
+  namespace: g1-pedigree
+spec:
+  selector:
+    app: g1-pedigree-core
+  ports:
+    - port: 8090
+      targetPort: 8090
+      name: http

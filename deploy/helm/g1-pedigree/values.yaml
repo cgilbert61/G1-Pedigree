@@ -1,0 +1,23 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/g1163rt/g1-pedigree-core
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8090
+
+env:
+  PEDIGREE_LISTEN_ADDR: ":8090"
+  PEDIGREE_DATA_DIR: "/data"
+  PEDIGREE_VERIFY_MODE: "enforce"
+  PEDIGREE_MAX_CHAIN_DEPTH: "32"
+  PEDIGREE_DEFAULT_TTL_HOURS: "720"
+  PROFILE: "core"
+  ENABLE_DEMO_BOOTSTRAP: "false"
+
+persistence:
+  enabled: true
+  size: 10Gi

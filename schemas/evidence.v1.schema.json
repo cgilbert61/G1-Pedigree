@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://g1163rt.ai/schemas/pedigree/evidence.v1.schema.json",
+  "title": "G1 Pedigree WORM Evidence Log Entry v1",
+  "type": "object",
+  "required": [
+    "seq",
+    "entry_id",
+    "timestamp",
+    "event_type",
+    "prev_hash",
+    "entry_hash",
+    "key_id",
+    "signature",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "seq": { "type": "integer", "minimum": 1 },
+    "entry_id": { "type": "string", "minLength": 1 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "derivation_issued",
+        "derivation_registered",
+        "locator_attached",
+        "verification_failed",
+        "verification_audit_failed",
+        "revocation_cascade",
+        "deletion_proof_issued",
+        "absence_detected",
+        "key_rotated"
+      ]
+    },
+    "prev_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "entry_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "key_id": { "type": "string", "minLength": 1 },
+    "signature": { "type": "string", "minLength": 1 },
+    "payload": { "type": "object" }
+  }
+}

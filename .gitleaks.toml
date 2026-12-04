@@ -1,0 +1,14 @@
+title = "G1 Pedigree Gitleaks Configuration"
+
+[allowlist]
+description = "Allow deterministic demo tokens and test fixtures"
+regexes = [
+  '''demo-(admin|operator|auditor|pipeline|verifier)-key''',
+  '''pedigree_dev_password''',
+  '''super-secret-xyz''',
+]
+paths = [
+  '''tests/''',
+  '''examples/''',
+  '''internal/api/server_test.go''',
+]

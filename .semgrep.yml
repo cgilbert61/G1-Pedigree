@@ -1,0 +1,11 @@
+rules:
+  - id: g1-pedigree-no-insecure-skip-verify
+    pattern: InsecureSkipVerify:\s*true
+    message: TLS verification must never be disabled in G1 Pedigree.
+    languages: [go]
+    severity: ERROR
+  - id: g1-pedigree-no-eval
+    pattern: eval(...)
+    message: Dynamic eval() is prohibited in G1 Pedigree Python SDK.
+    languages: [python]
+    severity: ERROR
