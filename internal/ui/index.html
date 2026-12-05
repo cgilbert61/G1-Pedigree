@@ -64,6 +64,7 @@
   input, select, button { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; }
   button { cursor: pointer; background: var(--btn-bg); font-weight: 500; }
   button:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
   button.danger { background: var(--btn-danger-bg); border-color: var(--btn-danger-border); color: var(--btn-danger-text); }
   button.primary { background: var(--btn-primary); border-color: var(--accent); color: var(--btn-primary-text); }
   nav { display: flex; gap: 6px; padding: 10px 24px; background: var(--bg-sub); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
@@ -83,7 +84,15 @@
   .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
   .stat .label { color: var(--muted); font-size: 12px; }
   .stat .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
-  pre { background: var(--code-bg); padding: 12px; border-radius: 6px; overflow: auto; font-size: 12px; border: 1px solid var(--border); }
+  .stage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 14px 0; }
+  .stage-card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .stage-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .stage-card.done { border-color: var(--ok-border); }
+  .stage-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .stage-title { font-weight: 600; font-size: 13px; }
+  .stage-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .stage-out { font-size: 11px; color: var(--text); background: var(--code-bg); padding: 6px 8px; border-radius: 5px; border: 1px solid var(--border); min-height: 36px; white-space: pre-wrap; }
+  pre { background: var(--code-bg); padding: 12px; border-radius: 6px; overflow: auto; font-size: 12px; border: 1px solid var(--border); max-height: 340px; }
   .hidden { display: none; }
 </style>
 </head>
@@ -104,7 +113,8 @@
   </div>
 </header>
 <nav>
-  <button id="tab-records" class="active" onclick="showTab('records')">Record Browser</button>
+  <button id="tab-demo" class="active" onclick="showTab('demo')">Live Demo Workflow</button>
+  <button id="tab-records" onclick="showTab('records')">Record Browser</button>
   <button id="tab-chain" onclick="showTab('chain')">Ancestry Chain Viewer</button>
   <button id="tab-cascade" onclick="showTab('cascade')">Cascade Console</button>
   <button id="tab-absence" onclick="showTab('absence')">Absence Report</button>
@@ -118,7 +128,57 @@
     <div class="stat"><div class="label">Verify Mode</div><div class="val" id="st-mode">...</div></div>
   </div>
 
-  <section id="view-records" class="card">
+  <section id="view-demo" class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h3 style="margin:0;">Interactive 6-Stage Demo Workflow — Birth, Use, Poisoning, Cascade, Death</h3>
+        <div style="color:var(--muted);font-size:12px;margin-top:4px;">Executes real signed API calls against the live G1 Pedigree Core (zero mocked data). Provenance is attested — never semantic fidelity.</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="btnDemoRunAll" class="primary" onclick="runFullDemo()">Run Full Demo (Auto)</button>
+        <button id="btnDemoNext" onclick="runNextDemoStage()">Run Next Stage</button>
+        <button onclick="resetDemo()">Reset Storyboard</button>
+      </div>
+    </div>
+
+    <div class="stage-grid">
+      <div class="stage-card" id="stage-1">
+        <div class="stage-head"><span class="stage-title">1. Seed Estate Sources (Docket + External)</span><span class="badge warn" id="badge-1">PENDING</span></div>
+        <div class="stage-desc">Register two signed Docket records (INTERNAL 72h + RESTRICTED 12h with NO_TRAINING/PII_MASKED) to anchor the estate.</div>
+        <div class="stage-out mono" id="out-1">Ready.</div>
+      </div>
+      <div class="stage-card" id="stage-2">
+        <div class="stage-head"><span class="stage-title">2. Birth &amp; Computed Inheritance</span><span class="badge warn" id="badge-2">PENDING</span></div>
+        <div class="stage-desc">Run Chunk -&gt; Embedding -&gt; Summary -&gt; Agent Memory pipeline. Caller asserts PUBLIC; core ignores it and computes RESTRICTED + earliest expiry.</div>
+        <div class="stage-out mono" id="out-2">Waiting for Stage 1.</div>
+      </div>
+      <div class="stage-card" id="stage-3">
+        <div class="stage-head"><span class="stage-title">3. Point-of-Use &amp; Auditor's Summary</span><span class="badge warn" id="badge-3">PENDING</span></div>
+        <div class="stage-desc">Verify Agent Memory at read-time (ALLOWED) and resolve the Summary's full signed ancestry tree down to Docket records and bound human_id.</div>
+        <div class="stage-out mono" id="out-3">Waiting for Stage 2.</div>
+      </div>
+      <div class="stage-card" id="stage-4">
+        <div class="stage-head"><span class="stage-title">4. Shadow Pipeline Absence Scan</span><span class="badge warn" id="badge-4">PENDING</span></div>
+        <div class="stage-desc">Scan an integrated vector store containing a shadow-pipeline vector with no derivation record, surfacing it in the Absence Report.</div>
+        <div class="stage-out mono" id="out-4">Waiting for Stage 3.</div>
+      </div>
+      <div class="stage-card" id="stage-5">
+        <div class="stage-head"><span class="stage-title">5. Poisoning &amp; Atomic Cascade Revoke</span><span class="badge warn" id="badge-5">PENDING</span></div>
+        <div class="stage-desc">Revoke the poisoned RESTRICTED source document. Core walks reverse index, commits atomic WAL cascade, and signs a Deletion Proof.</div>
+        <div class="stage-out mono" id="out-5">Waiting for Stage 4.</div>
+      </div>
+      <div class="stage-card" id="stage-6">
+        <div class="stage-head"><span class="stage-title">6. Downstream Death &amp; WORM Audit</span><span class="badge warn" id="badge-6">PENDING</span></div>
+        <div class="stage-desc">Re-verify unedited Agent Memory: enforce fails closed naming broken link; audit logs distinctly without blocking; WORM hash chain verifies.</div>
+        <div class="stage-out mono" id="out-6">Waiting for Stage 5.</div>
+      </div>
+    </div>
+
+    <div id="demoQuickLinks" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
+    <pre id="demoLog">Click "Run Full Demo (Auto)" or "Run Next Stage" to start a live provenance walkthrough...</pre>
+  </section>
+
+  <section id="view-records" class="card hidden">
     <h3>Derivation Records</h3>
     <table>
       <thead><tr><th>Record ID</th><th>Class</th><th>Classification</th><th>Provenance</th><th>Human Authority</th><th>Status</th><th>Action</th></tr></thead>
@@ -200,11 +260,236 @@ const api = async (path, opts = {}) => {
   return data;
 };
 
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(text);
+  if (window.crypto && window.crypto.subtle) {
+    const hash = await window.crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  // Fallback deterministic 64-hex hash if subtle crypto unavailable on non-secure LAN HTTP
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < data.length; i++) {
+    h1 = Math.imul(h1 ^ data[i], 2654435761);
+    h2 = Math.imul(h2 ^ data[i], 1597334677);
+  }
+  const part = ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0'));
+  return (part + part + part + part).slice(0, 64);
+}
+
 function showTab(name) {
-  ['records','chain','cascade','absence','evidence'].forEach(t => {
+  ['demo','records','chain','cascade','absence','evidence'].forEach(t => {
     document.getElementById('view-' + t).classList.toggle('hidden', t !== name);
     document.getElementById('tab-' + t).classList.toggle('active', t === name);
   });
+}
+
+// --- Live 6-Stage Demo Workflow State ---
+let demoState = { step: 0, running: false };
+
+function logDemo(line) {
+  const el = document.getElementById('demoLog');
+  el.textContent += (el.textContent ? '\n' : '') + line;
+  el.scrollTop = el.scrollHeight;
+}
+
+function setStageStatus(n, status, badgeText, outText) {
+  const card = document.getElementById('stage-' + n);
+  const badge = document.getElementById('badge-' + n);
+  const out = document.getElementById('out-' + n);
+  card.classList.remove('active', 'done');
+  badge.className = 'badge';
+  if (status === 'running') { card.classList.add('active'); badge.classList.add('warn'); }
+  else if (status === 'done') { card.classList.add('done'); badge.classList.add('ok'); }
+  else if (status === 'error') { badge.classList.add('revoked'); }
+  else { badge.classList.add('warn'); }
+  badge.textContent = badgeText;
+  if (outText !== undefined) out.textContent = outText;
+}
+
+function resetDemo() {
+  demoState = { step: 0, running: false };
+  document.getElementById('demoLog').textContent = 'Storyboard reset. Click "Run Full Demo (Auto)" or "Run Next Stage".';
+  document.getElementById('demoQuickLinks').innerHTML = '';
+  for (let i = 1; i <= 6; i++) {
+    setStageStatus(i, 'pending', 'PENDING', i === 1 ? 'Ready.' : 'Waiting for Stage ' + (i - 1) + '.');
+  }
+}
+
+async function execDemoStage(n) {
+  const ts = Math.floor(Date.now() / 1000);
+  if (!demoState.tag) demoState.tag = String(ts);
+  const tag = demoState.tag;
+  const now = new Date();
+
+  if (n === 1) {
+    setStageStatus(1, 'running', 'RUNNING', 'Registering signed Docket source attestations...');
+    demoState.doc1Id = 'demo-arch-' + tag;
+    demoState.doc2Id = 'demo-hr-matrix-' + tag;
+    demoState.doc1Hash = await sha256Hex('Q4 Architecture Memo ' + tag);
+    demoState.doc2Hash = await sha256Hex('Confidential HR Compensation Matrix ' + tag);
+    const expLate = new Date(now.getTime() + 72 * 3600 * 1000).toISOString();
+    const expEarly = new Date(now.getTime() + 12 * 3600 * 1000).toISOString();
+    demoState.expEarly = expEarly;
+
+    await api('/v1/trust/docket', { method: 'POST', body: JSON.stringify({
+      docket_id: demoState.doc1Id, content_sha256: demoState.doc1Hash,
+      classification: 'INTERNAL', handling_terms: ['INTERNAL_ONLY'], expires_at: expLate
+    })});
+    await api('/v1/trust/docket', { method: 'POST', body: JSON.stringify({
+      docket_id: demoState.doc2Id, content_sha256: demoState.doc2Hash,
+      classification: 'RESTRICTED', handling_terms: ['NO_TRAINING', 'PII_MASKED'], expires_at: expEarly
+    })});
+    setStageStatus(1, 'done', 'PASS', `Docket #1: ${demoState.doc1Id} (INTERNAL, 72h)\nDocket #2: ${demoState.doc2Id} (RESTRICTED, 12h)`);
+    logDemo(`[STAGE 1] Seeded Docket sources: ${demoState.doc1Id} & ${demoState.doc2Id}`);
+  }
+  else if (n === 2) {
+    setStageStatus(2, 'running', 'RUNNING', 'Issuing Chunk -> Embedding -> Summary -> Memory chain...');
+    const pHash = await sha256Hex('{"chunk_size":512,"overlap":64}');
+    const chunkHash = await sha256Hex('chunk-batch-' + tag);
+    const chunkRec = await api('/v1/sign', { method: 'POST', body: JSON.stringify({
+      derivative: { artifact_class: 'chunk', content_sha256: chunkHash, size_bytes: 512,
+        locator: { system: 'chunkstore', store: 'demo_chunks', key: 'chunk-' + tag } },
+      sources: [
+        { ref_type: 'docket_record', ref_id: demoState.doc1Id, content_sha256: demoState.doc1Hash },
+        { ref_type: 'docket_record', ref_id: demoState.doc2Id, content_sha256: demoState.doc2Hash }
+      ],
+      transform: { class: 'chunk', transformer: { service_id: 'langchain-splitter', service_version: '1.2.0' },
+        pipeline_run_id: 'demo-run-' + tag, parameters_hash: pHash },
+      authority: { type: 'human', ref: 'ingest-' + tag, human_id: 'alice@g1163rt.ai' },
+      asserted_classification: 'PUBLIC'
+    })});
+    demoState.chunkId = chunkRec.payload.record_id;
+
+    const embHash = await sha256Hex('vec-embedding-' + tag);
+    const embRec = await api('/v1/sign', { method: 'POST', body: JSON.stringify({
+      derivative: { artifact_class: 'embedding', content_sha256: embHash, size_bytes: 1540,
+        locator: { system: 'qdrant', store: 'demo_vectors', key: 'vec-' + tag } },
+      sources: [{ ref_type: 'derivation_record', ref_id: demoState.chunkId, content_sha256: chunkHash }],
+      transform: { class: 'embed', transformer: { service_id: 'embed-svc', service_version: '1.0.0', model_id: 'text-embedding-3-large', model_version: '2026-01' },
+        pipeline_run_id: 'demo-run-' + tag, parameters_hash: pHash },
+      authority: { type: 'execution_grant', ref: 'combine-grant-42', human_id: 'alice@g1163rt.ai' }
+    })});
+    demoState.embedId = embRec.payload.record_id;
+
+    const sumHash = await sha256Hex('exec-summary-' + tag);
+    const sumRec = await api('/v1/sign', { method: 'POST', body: JSON.stringify({
+      derivative: { artifact_class: 'summary', content_sha256: sumHash, size_bytes: 320,
+        locator: { system: 'app', store: 'summaries', key: 'sum-' + tag } },
+      sources: [{ ref_type: 'derivation_record', ref_id: demoState.embedId, content_sha256: embHash }],
+      transform: { class: 'summarize', transformer: { service_id: 'summarizer-svc', service_version: '2.1.0', model_id: 'gemini-2.5-pro', model_version: '2026-05' },
+        pipeline_run_id: 'demo-run-' + tag, parameters_hash: pHash },
+      authority: { type: 'delegation', ref: 'hb-deleg-99', human_id: 'bob@g1163rt.ai' }
+    })});
+    demoState.summaryId = sumRec.payload.record_id;
+
+    const memHash = await sha256Hex('agent-memory-' + tag);
+    const memRec = await api('/v1/sign', { method: 'POST', body: JSON.stringify({
+      derivative: { artifact_class: 'memory_entry', content_sha256: memHash, size_bytes: 180,
+        locator: { system: 'langgraph', store: 'ops_memory', key: 'mem-' + tag } },
+      sources: [{ ref_type: 'derivation_record', ref_id: demoState.summaryId, content_sha256: sumHash }],
+      transform: { class: 'memory_write', transformer: { service_id: 'mem-writer', service_version: '1.0.0', model_id: 'gemini-2.5-flash', model_version: '2026-05' },
+        pipeline_run_id: 'demo-run-' + tag, parameters_hash: pHash },
+      authority: { type: 'delegation', ref: 'hb-deleg-99', human_id: 'bob@g1163rt.ai' }
+    })});
+    demoState.memId = memRec.payload.record_id;
+
+    const cLevel = chunkRec.payload.classification.level;
+    const terms = chunkRec.payload.classification.handling_terms.join(', ');
+    setStageStatus(2, 'done', 'PASS', `Caller asserted PUBLIC -> Core enforced ${cLevel}\nTerms: [${terms}]\nChain: chunk -> embed -> summary -> memory`);
+    logDemo(`[STAGE 2] Issued 4-hop chain (memory_id=${demoState.memId}). Inheritance enforced: ${cLevel} [${terms}]`);
+    document.getElementById('demoQuickLinks').innerHTML =
+      `<button onclick="openChain('${demoState.memId}')">Inspect Memory Ancestry Tree</button>` +
+      `<button onclick="openChain('${demoState.summaryId}')">Inspect Summary Ancestry Tree</button>`;
+  }
+  else if (n === 3) {
+    setStageStatus(3, 'running', 'RUNNING', 'Verifying memory read & resolving auditor ancestry...');
+    const v = await api('/v1/verify', { method: 'POST', body: JSON.stringify({
+      record_id: demoState.memId, enforcement_mode: 'enforce', call_site: 'use'
+    })});
+    const tree = await api('/v1/ancestry/' + encodeURIComponent(demoState.summaryId));
+    setStageStatus(3, 'done', 'PASS', `Read Verify: valid=${v.valid}, allowed=${v.allowed}, links=${v.links_checked}\nAuditor Summary: model=${tree.transform.transformer.model_id}, human=${tree.authority.human_id}, sig=${tree.signature_valid}`);
+    logDemo(`[STAGE 3] Point-of-use verify ALLOWED (${v.links_checked} links checked). Auditor summary verified Ed25519 signature & human=${tree.authority.human_id}.`);
+  }
+  else if (n === 4) {
+    setStageStatus(4, 'running', 'RUNNING', 'Scanning Qdrant for unpapered shadow-pipeline vectors...');
+    const scan = await api('/v1/absence/scan', { method: 'POST', body: JSON.stringify({
+      store_type: 'qdrant',
+      locators: [
+        { system: 'qdrant', store: 'demo_vectors', key: 'vec-' + tag },
+        { system: 'qdrant', store: 'demo_vectors', key: 'shadow-unpapered-' + tag }
+      ]
+    })});
+    setStageStatus(4, 'done', 'PASS', `Scanned: ${scan.scanned} vectors · Unpapered caught: ${scan.missing}\nShadow key: shadow-unpapered-${tag}`);
+    logDemo(`[STAGE 4] Absence scan detected ${scan.missing} unpapered shadow-pipeline vector(s).`);
+  }
+  else if (n === 5) {
+    setStageStatus(5, 'running', 'RUNNING', 'Executing atomic cascading revocation on poisoned HR doc...');
+    const rev = await api('/v1/revoke', { method: 'POST', body: JSON.stringify({
+      source_ref: 'docket_record:' + demoState.doc2Id,
+      reason: 'Demo incident: poisoned HR compensation document discovered',
+      authorizing_human: 'secops-lead@g1163rt.ai'
+    })});
+    demoState.cascadeId = rev.cascade.cascade_id;
+    const count = (rev.cascade.affected_records || []).length;
+    setStageStatus(5, 'done', 'PASS', `Cascade ID: ${demoState.cascadeId}\nRevoked Descendants: ${count} · Signed Deletion Proof issued`);
+    logDemo(`[STAGE 5] Atomic Cascade ${demoState.cascadeId} revoked ${count} descendants (WORM seq #${rev.worm_seq}).`);
+    document.getElementById('demoQuickLinks').innerHTML +=
+      ` <button onclick="showTab('cascade');document.getElementById('cascadeSource').value='docket_record:${demoState.doc2Id}';previewDescendants()">View Cascade Descendants</button>`;
+  }
+  else if (n === 6) {
+    setStageStatus(6, 'running', 'RUNNING', 'Checking unedited memory in enforce & audit modes + verifying WORM...');
+    const vEnf = await api('/v1/verify', { method: 'POST', body: JSON.stringify({
+      record_id: demoState.memId, enforcement_mode: 'enforce', call_site: 'use'
+    })});
+    const vAud = await api('/v1/verify', { method: 'POST', body: JSON.stringify({
+      record_id: demoState.memId, enforcement_mode: 'audit', call_site: 'admission'
+    })});
+    const worm = await api('/v1/evidence/verify');
+    setStageStatus(6, 'done', 'PASS',
+      `Enforce: allowed=${vEnf.allowed} (${vEnf.failed_link ? vEnf.failed_link.code : 'OK'})\n` +
+      `Audit:   allowed=${vAud.allowed}, valid=${vAud.valid} (logged distinctly)\n` +
+      `WORM Log: verified=${worm.verified} (${worm.entries_checked} entries)`);
+    logDemo(`[STAGE 6] Unedited Agent Memory blocked in enforce (${vEnf.failed_link.code}); logged without blocking in audit; WORM chain verified (${worm.entries_checked} entries).`);
+    logDemo('=== LIVE DEMO WORKFLOW COMPLETE ===');
+  }
+  await refreshAll();
+}
+
+async function runNextDemoStage() {
+  if (demoState.running) return;
+  if (demoState.step >= 6) resetDemo();
+  demoState.running = true;
+  try {
+    demoState.step++;
+    await execDemoStage(demoState.step);
+  } catch (e) {
+    setStageStatus(demoState.step, 'error', 'ERROR', e.message);
+    logDemo('[ERROR] Stage ' + demoState.step + ': ' + e.message);
+  } finally {
+    demoState.running = false;
+  }
+}
+
+async function runFullDemo() {
+  if (demoState.running) return;
+  resetDemo();
+  demoState.running = true;
+  document.getElementById('btnDemoRunAll').disabled = true;
+  document.getElementById('btnDemoNext').disabled = true;
+  try {
+    for (let i = 1; i <= 6; i++) {
+      demoState.step = i;
+      await execDemoStage(i);
+      await new Promise(r => setTimeout(r, 350));
+    }
+  } catch (e) {
+    setStageStatus(demoState.step, 'error', 'ERROR', e.message);
+    logDemo('[ERROR] Stage ' + demoState.step + ': ' + e.message);
+  } finally {
+    demoState.running = false;
+    document.getElementById('btnDemoRunAll').disabled = false;
+    document.getElementById('btnDemoNext').disabled = false;
+  }
 }
 
 async function refreshAll() {

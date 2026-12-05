@@ -32,6 +32,11 @@ G1 Docket papers data at rest (what data is). **G1 Pedigree** papers what data *
 
 See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the complete operational, pipeline, and incident-response workflow guide.
 
+### 0. Interactive 6-Stage Live Demo Workflow (In-Browser & CLI)
+> Click **Run Full Demo (Auto)** or step through one stage at a time (**Run Next Stage**) directly in the embedded Console UI at `http://127.0.0.1:8090/`, or run `python -m examples.interactive_demo` (presenter mode) / `python -m examples.interactive_demo --auto` (hands-free) from your terminal. Every stage executes real Ed25519-signed API calls against the live core.
+
+<p align="center"><img src="docs/assets/console_demo_workflow.png" alt="G1 Pedigree Console — Interactive 6-Stage Live Demo Workflow" width="900" /></p>
+
 ### 1. Derivation Record Browser (Dark Mode & Light Mode)
 > Real-time view of every signed derivative across the estate, showing computed classification, provenance basis (`EXAMINED` vs `DECLARED`), bound human authority, and live revocation state — with one-click Light/Dark theme switching.
 
