@@ -1,5 +1,8 @@
 """
-G1 Pedigree — Narrated Interactive Demo Workflow (Birth, Use, Poisoning, Cascade, Death).
+G1 Pedigree — Narrated Interactive Demo Workflow (Standalone — No External Registry Required).
+
+Demonstrates the complete lifecycle of a derivative using standard S3 & SharePoint document anchors:
+Birth -> Computed Inheritance -> Point-of-Use & Auditor Summary -> Shadow Absence Scan -> Atomic Cascade -> Downstream Death.
 
 Usage:
     python -m examples.interactive_demo          # Presenter mode (press Enter between stages)
@@ -9,7 +12,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import os
 import time
 
@@ -53,37 +55,28 @@ def main() -> int:
 
     health = admin.healthz()
     print("\n" + "#" * 78)
-    print("  G1 PEDIGREE — LIVE PROVENANCE & CASCADE DEMO WORKFLOW")
+    print("  G1 PEDIGREE — STANDALONE PROVENANCE & CASCADE DEMO WORKFLOW")
     print(f"  Core: {args.url}  |  Status: {health['status'].upper()}  |  Console UI: {args.url}/")
     print("#" * 78)
 
-    now = dt.datetime.now(dt.timezone.utc)
     tag = str(int(time.time()))
 
     # STAGE 1
     banner(
         1,
-        "Seed Estate Sources (Docket Attestations)",
-        "Two documents enter the estate with different classifications and expiries.\n"
-        "  Docket papers data at rest; Pedigree will inherit their strictest bounds automatically.",
+        "Anchor Enterprise Sources (S3 & SharePoint)",
+        "Two standalone enterprise documents enter the pipeline with SHA-256 content fingerprints.\n"
+        "  Pedigree works completely standalone — no external classification engine required.",
     )
-    doc1_id = f"demo-arch-memo-{tag}"
-    doc2_id = f"demo-hr-matrix-{tag}"
+    doc1_id = f"doc:s3:corp-docs:q4-arch-memo-{tag}"
+    doc2_id = f"doc:sharepoint:hr-vault:comp-matrix-{tag}"
     doc1_hash = sha256_hex(f"Q4 Engineering Architecture Memo {tag}")
     doc2_hash = sha256_hex(f"Confidential HR Compensation Matrix {tag}")
-    exp_late = (now + dt.timedelta(hours=72)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    exp_early = (now + dt.timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    admin.register_docket(
-        docket_id=doc1_id, content_sha256=doc1_hash, classification="INTERNAL",
-        handling_terms=["INTERNAL_ONLY"], expires_at=exp_late,
-    )
-    admin.register_docket(
-        docket_id=doc2_id, content_sha256=doc2_hash, classification="RESTRICTED",
-        handling_terms=["NO_TRAINING", "PII_MASKED"], expires_at=exp_early,
-    )
-    print(f"  + Registered {doc1_id:<28}  [INTERNAL]    expires={exp_late}")
-    print(f"  + Registered {doc2_id:<28}  [RESTRICTED]  expires={exp_early}  terms=[NO_TRAINING, PII_MASKED]")
+    print(f"  + S3 Source        : {doc1_id}")
+    print(f"    Classification   : INTERNAL  |  terms=[INTERNAL_ONLY]  |  sha256={doc1_hash[:16]}...")
+    print(f"  + SharePoint Source: {doc2_id}")
+    print(f"    Classification   : RESTRICTED  |  terms=[NO_TRAINING, PII_MASKED]  |  sha256={doc2_hash[:16]}...")
     pause(args.auto)
 
     # STAGE 2
@@ -91,7 +84,7 @@ def main() -> int:
         2,
         "Birth & Computed Inheritance (Chunk -> Embedding -> Summary -> Agent Memory)",
         "A pipeline chunks both documents, embeds them, generates a summary, and writes an agent memory.\n"
-        "  Even if a caller tries to downgrade classification, the signer computes the strictest lattice bound.",
+        "  Pedigree automatically computes the strictest classification, handling union, and estate TTL.",
     )
     indexer = IndexingPipelineSigner(
         pipeline,
@@ -103,15 +96,28 @@ def main() -> int:
     chunk_batch = indexer.sign_chunk_batch(
         chunks=[f"Architecture overview {tag}", f"Compensation band summary {tag}"],
         sources=[
-            {"ref_type": "docket_record", "ref_id": doc1_id, "content_sha256": doc1_hash},
-            {"ref_type": "docket_record", "ref_id": doc2_id, "content_sha256": doc2_hash},
+            {
+                "ref_type": "external",
+                "ref_id": doc1_id,
+                "content_sha256": doc1_hash,
+                "declared_classification": "INTERNAL",
+                "declared_handling_terms": ["INTERNAL_ONLY"],
+            },
+            {
+                "ref_type": "external",
+                "ref_id": doc2_id,
+                "content_sha256": doc2_hash,
+                "declared_classification": "RESTRICTED",
+                "declared_handling_terms": ["NO_TRAINING", "PII_MASKED"],
+            },
         ],
         splitter_params={"chunk_size": 512, "overlap": 64},
         locator={"system": "chunkstore", "store": "demo_chunks", "key": f"batch-{tag}"},
     )
     cp = chunk_batch.record["payload"]
     print(f"  1) Chunk Batch  : {chunk_batch.record_id}")
-    print(f"     Computed     : level={cp['classification']['level']}, terms={cp['classification']['handling_terms']}, expires={cp['validity']['expires_at']}")
+    print(f"     Computed     : level={cp['classification']['level']}, basis={cp['classification']['provenance_basis']}, terms={cp['classification']['handling_terms']}")
+    print(f"     Expiry       : {cp['validity']['expires_at']} ({cp['validity']['expiry_basis']})")
 
     embed_rec = indexer.sign_embedding(
         vector=[0.125, -0.5, 0.75, 0.25],
@@ -165,7 +171,7 @@ def main() -> int:
         3,
         "Point-of-Use Verification & Auditor's Summary",
         "The agent reads its memory entry (verified fail-closed at read-time).\n"
-        "  An auditor given ONLY the summary ID resolves its full signed ancestry tree.",
+        "  An auditor given ONLY the summary ID resolves its full signed ancestry tree back to S3 & SharePoint.",
     )
     read_res = mem_store.get_memory_verified(mem_key)
     print(f"  [READ GATE]  Agent Memory '{mem_key}' -> ALLOWED (links_checked={read_res['verdict']['links_checked']}, level={read_res['verdict']['classification']})")
@@ -201,12 +207,12 @@ def main() -> int:
     banner(
         5,
         "Poisoning Incident & Atomic Cascade Revocation",
-        f"SecOps discovers {doc2_id} was poisoned and revokes it.\n"
+        f"SecOps discovers {doc2_id} in SharePoint was poisoned and revokes it.\n"
         "  Core walks the reverse index, commits a single-frame atomic WAL cascade, and signs a Deletion Proof.",
     )
     rev = operator.revoke(
-        source_ref=f"docket_record:{doc2_id}",
-        reason="Demo incident: poisoned HR compensation document discovered",
+        source_ref=f"external:{doc2_id}",
+        reason="Demo incident: poisoned SharePoint HR compensation document discovered",
         authorizing_human="secops-lead@g1163rt.ai",
     )
     cascade = rev["cascade"]

@@ -143,18 +143,18 @@
 
     <div class="stage-grid">
       <div class="stage-card" id="stage-1">
-        <div class="stage-head"><span class="stage-title">1. Seed Estate Sources (Docket + External)</span><span class="badge warn" id="badge-1">PENDING</span></div>
-        <div class="stage-desc">Register two signed Docket records (INTERNAL 72h + RESTRICTED 12h with NO_TRAINING/PII_MASKED) to anchor the estate.</div>
+        <div class="stage-head"><span class="stage-title">1. Anchor Enterprise Sources (S3 &amp; SharePoint)</span><span class="badge warn" id="badge-1">PENDING</span></div>
+        <div class="stage-desc">Fingerprint two standalone enterprise documents (S3 Architecture Memo [INTERNAL] + SharePoint HR Matrix [RESTRICTED, NO_TRAINING, PII_MASKED]) — no external registry required.</div>
         <div class="stage-out mono" id="out-1">Ready.</div>
       </div>
       <div class="stage-card" id="stage-2">
         <div class="stage-head"><span class="stage-title">2. Birth &amp; Computed Inheritance</span><span class="badge warn" id="badge-2">PENDING</span></div>
-        <div class="stage-desc">Run Chunk -&gt; Embedding -&gt; Summary -&gt; Agent Memory pipeline. Caller asserts PUBLIC; core ignores it and computes RESTRICTED + earliest expiry.</div>
+        <div class="stage-desc">Run Chunk -&gt; Embedding -&gt; Summary -&gt; Agent Memory pipeline. Caller asserts PUBLIC; core ignores it and computes RESTRICTED + handling union + estate TTL ceiling.</div>
         <div class="stage-out mono" id="out-2">Waiting for Stage 1.</div>
       </div>
       <div class="stage-card" id="stage-3">
         <div class="stage-head"><span class="stage-title">3. Point-of-Use &amp; Auditor's Summary</span><span class="badge warn" id="badge-3">PENDING</span></div>
-        <div class="stage-desc">Verify Agent Memory at read-time (ALLOWED) and resolve the Summary's full signed ancestry tree down to Docket records and bound human_id.</div>
+        <div class="stage-desc">Verify Agent Memory at read-time (ALLOWED) and resolve the Summary's full signed ancestry tree back to the S3 &amp; SharePoint sources and bound human_id.</div>
         <div class="stage-out mono" id="out-3">Waiting for Stage 2.</div>
       </div>
       <div class="stage-card" id="stage-4">
@@ -198,7 +198,7 @@
   <section id="view-cascade" class="card hidden">
     <h3>Cascade Revocation Console</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-      <input id="cascadeSource" placeholder="Source ref (e.g. docket_record:doc-001 or record_id)" style="flex:1;min-width:240px" />
+      <input id="cascadeSource" placeholder="Source ref (e.g. external:doc:sharepoint:hr-vault:... or record_id)" style="flex:1;min-width:240px" />
       <input id="cascadeReason" placeholder="Revocation reason" style="flex:1;min-width:200px" />
       <input id="cascadeHuman" placeholder="Authorizing human" value="secops-lead@g1163rt.ai" style="width:200px" />
       <button onclick="previewDescendants()">Preview Descendants</button>
@@ -322,25 +322,15 @@ async function execDemoStage(n) {
   const now = new Date();
 
   if (n === 1) {
-    setStageStatus(1, 'running', 'RUNNING', 'Registering signed Docket source attestations...');
-    demoState.doc1Id = 'demo-arch-' + tag;
-    demoState.doc2Id = 'demo-hr-matrix-' + tag;
+    setStageStatus(1, 'running', 'RUNNING', 'Fingerprinting standalone S3 & SharePoint source documents...');
+    demoState.doc1Id = 'doc:s3:corp-docs:q4-arch-memo-' + tag;
+    demoState.doc2Id = 'doc:sharepoint:hr-vault:comp-matrix-' + tag;
     demoState.doc1Hash = await sha256Hex('Q4 Architecture Memo ' + tag);
     demoState.doc2Hash = await sha256Hex('Confidential HR Compensation Matrix ' + tag);
-    const expLate = new Date(now.getTime() + 72 * 3600 * 1000).toISOString();
-    const expEarly = new Date(now.getTime() + 12 * 3600 * 1000).toISOString();
-    demoState.expEarly = expEarly;
 
-    await api('/v1/trust/docket', { method: 'POST', body: JSON.stringify({
-      docket_id: demoState.doc1Id, content_sha256: demoState.doc1Hash,
-      classification: 'INTERNAL', handling_terms: ['INTERNAL_ONLY'], expires_at: expLate
-    })});
-    await api('/v1/trust/docket', { method: 'POST', body: JSON.stringify({
-      docket_id: demoState.doc2Id, content_sha256: demoState.doc2Hash,
-      classification: 'RESTRICTED', handling_terms: ['NO_TRAINING', 'PII_MASKED'], expires_at: expEarly
-    })});
-    setStageStatus(1, 'done', 'PASS', `Docket #1: ${demoState.doc1Id} (INTERNAL, 72h)\nDocket #2: ${demoState.doc2Id} (RESTRICTED, 12h)`);
-    logDemo(`[STAGE 1] Seeded Docket sources: ${demoState.doc1Id} & ${demoState.doc2Id}`);
+    setStageStatus(1, 'done', 'PASS',
+      `S3 Source: ${demoState.doc1Id} (INTERNAL)\nSharePoint: ${demoState.doc2Id} (RESTRICTED)\nSHA-256 bound at ingestion — standalone, zero external dependencies`);
+    logDemo(`[STAGE 1] Fingerprinted standalone sources: ${demoState.doc1Id} (INTERNAL) & ${demoState.doc2Id} (RESTRICTED)`);
   }
   else if (n === 2) {
     setStageStatus(2, 'running', 'RUNNING', 'Issuing Chunk -> Embedding -> Summary -> Memory chain...');
@@ -350,8 +340,10 @@ async function execDemoStage(n) {
       derivative: { artifact_class: 'chunk', content_sha256: chunkHash, size_bytes: 512,
         locator: { system: 'chunkstore', store: 'demo_chunks', key: 'chunk-' + tag } },
       sources: [
-        { ref_type: 'docket_record', ref_id: demoState.doc1Id, content_sha256: demoState.doc1Hash },
-        { ref_type: 'docket_record', ref_id: demoState.doc2Id, content_sha256: demoState.doc2Hash }
+        { ref_type: 'external', ref_id: demoState.doc1Id, content_sha256: demoState.doc1Hash,
+          declared_classification: 'INTERNAL', declared_handling_terms: ['INTERNAL_ONLY'] },
+        { ref_type: 'external', ref_id: demoState.doc2Id, content_sha256: demoState.doc2Hash,
+          declared_classification: 'RESTRICTED', declared_handling_terms: ['NO_TRAINING', 'PII_MASKED'] }
       ],
       transform: { class: 'chunk', transformer: { service_id: 'langchain-splitter', service_version: '1.2.0' },
         pipeline_run_id: 'demo-run-' + tag, parameters_hash: pHash },
@@ -423,9 +415,9 @@ async function execDemoStage(n) {
     logDemo(`[STAGE 4] Absence scan detected ${scan.missing} unpapered shadow-pipeline vector(s).`);
   }
   else if (n === 5) {
-    setStageStatus(5, 'running', 'RUNNING', 'Executing atomic cascading revocation on poisoned HR doc...');
+    setStageStatus(5, 'running', 'RUNNING', 'Executing atomic cascading revocation on poisoned SharePoint HR doc...');
     const rev = await api('/v1/revoke', { method: 'POST', body: JSON.stringify({
-      source_ref: 'docket_record:' + demoState.doc2Id,
+      source_ref: 'external:' + demoState.doc2Id,
       reason: 'Demo incident: poisoned HR compensation document discovered',
       authorizing_human: 'secops-lead@g1163rt.ai'
     })});
@@ -434,7 +426,7 @@ async function execDemoStage(n) {
     setStageStatus(5, 'done', 'PASS', `Cascade ID: ${demoState.cascadeId}\nRevoked Descendants: ${count} · Signed Deletion Proof issued`);
     logDemo(`[STAGE 5] Atomic Cascade ${demoState.cascadeId} revoked ${count} descendants (WORM seq #${rev.worm_seq}).`);
     document.getElementById('demoQuickLinks').innerHTML +=
-      ` <button onclick="showTab('cascade');document.getElementById('cascadeSource').value='docket_record:${demoState.doc2Id}';previewDescendants()">View Cascade Descendants</button>`;
+      ` <button onclick="showTab('cascade');document.getElementById('cascadeSource').value='external:${demoState.doc2Id}';previewDescendants()">View Cascade Descendants</button>`;
   }
   else if (n === 6) {
     setStageStatus(6, 'running', 'RUNNING', 'Checking unedited memory in enforce & audit modes + verifying WORM...');
