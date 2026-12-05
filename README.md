@@ -45,7 +45,7 @@ See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the complete operational, pipeline,
 <p align="center"><img src="docs/assets/console_records_light.png" alt="G1 Pedigree Console — Record Browser (Light Mode)" width="900" /></p>
 
 ### 2. Interactive Ancestry Chain Viewer
-> Click **Chain** on any derivative to inspect its full recursive ancestry tree (`output -> memory_entry -> summary -> embedding -> chunk -> docket_record`), with live Ed25519 signature status, model identity, and human authority at every hop.
+> Click **Chain** on any derivative to inspect its full recursive ancestry tree (`memory_entry -> summary -> embedding -> chunk -> S3 / SharePoint source anchors`), with live Ed25519 signature status, model identity, and human authority at every hop.
 
 <p align="center"><img src="docs/assets/console_chain_viewer.png" alt="G1 Pedigree Console — Ancestry Chain Viewer" width="900" /></p>
 
