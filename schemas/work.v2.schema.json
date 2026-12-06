@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://g1163rt.ai/schemas/pedigree/work.v2.schema.json",
+  "title": "G1 Pedigree Governed-Work Record Payload v2",
+  "description": "Payload schema for application/vnd.g1.work.v2+json inside a DSSE Ed25519 envelope.",
+  "type": "object",
+  "required": [
+    "record_id",
+    "profile",
+    "artifact",
+    "sources",
+    "source_root",
+    "operation",
+    "worker",
+    "authority_refs",
+    "effects",
+    "issued_at",
+    "expiry",
+    "classification"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "profile": {
+      "type": "string",
+      "const": "governed-work"
+    },
+    "artifact": {
+      "type": "object",
+      "required": ["fingerprint", "media_type", "locator"],
+      "additionalProperties": false,
+      "properties": {
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "media_type": { "type": "string", "minLength": 1 },
+        "locator": { "type": "string", "minLength": 1, "not": { "pattern": "^https?://" } }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["source_id", "source_hash", "kind"],
+        "additionalProperties": false,
+        "properties": {
+          "source_id": { "type": "string", "minLength": 1 },
+          "source_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "kind": { "type": "string", "enum": ["artifact", "rule", "external"] },
+          "declared_classification": { "type": "string" },
+          "declared_handling_terms": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "source_root": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "operation": {
+      "type": "object",
+      "required": ["class", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "type": "string",
+          "enum": ["generation", "edit", "redaction", "summarization", "assembly", "approval", "release"]
+        },
+        "summary": { "type": "string", "minLength": 1 }
+      }
+    },
+    "worker": {
+      "type": "object",
+      "required": ["worker_id", "worker_kind", "display_name"],
+      "additionalProperties": false,
+      "properties": {
+        "worker_id": { "type": "string", "minLength": 1 },
+        "worker_kind": { "type": "string", "enum": ["human", "agent", "pipeline"] },
+        "display_name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "authority_refs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "rule_version", "rule_hash", "instruction_ref"],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": { "type": "string", "minLength": 1 },
+          "rule_version": { "type": "integer", "minimum": 1 },
+          "rule_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "instruction_ref": {
+            "type": "object",
+            "required": ["issuer_id", "issued_at", "registry_locator"],
+            "additionalProperties": false,
+            "properties": {
+              "issuer_id": { "type": "string", "minLength": 1 },
+              "issued_at": { "type": "string", "format": "date-time" },
+              "registry_locator": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "effects": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "effect", "detail"],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": { "type": "string", "minLength": 1 },
+          "effect": {
+            "type": "string",
+            "enum": ["removed", "added", "altered", "constrained", "no-effect"]
+          },
+          "detail": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "expiry": { "type": "string", "format": "date-time" },
+    "classification": {
+      "type": "object",
+      "required": ["level", "handling_terms", "provenance_basis"],
+      "additionalProperties": false,
+      "properties": {
+        "level": { "type": "string", "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED", "SECRET"] },
+        "handling_terms": { "type": "array", "items": { "type": "string" } },
+        "provenance_basis": { "type": "string", "enum": ["examined", "declared"] }
+      }
+    }
+  }
+}

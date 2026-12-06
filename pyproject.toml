@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "g1-pedigree"
-version = "0.1.0"
-description = "G1 Pedigree — Cryptographic derivation-record signer, verifier SDK, and CLI by G1163RT Security Labs (working name)."
+version = "0.2.0"
+description = "G1 Pedigree — Cryptographic derivation-record and governed-work signer, verifier SDK, and CLI by G1163RT Security Labs."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
@@ -36,6 +36,7 @@ dev = [
 
 [project.scripts]
 g1-pedigree = "g1_pedigree.cli:main"
+pedigree = "g1_pedigree.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["g1_pedigree*"]

@@ -2,8 +2,9 @@
 
 # G1 Pedigree — by G1163RT Security Labs
 
-> **Working Name Notice:** "G1 Pedigree" is a working name (proposed 2026-12-04, pending trademark/naming ratification).  
-> **Provenance, Not Fidelity:** A derivation record attests **origin, process, and authority** — never semantic equivalence or fidelity. A summary's papers prove where it came from, not that it is accurate.
+> **Provenance & Recorded Governance, Never Quality or Fidelity:**
+> - **V1 Derivation Profile (`application/vnd.g1.derivation.v1+json`):** Attests **origin, process, and authority** — never semantic equivalence or fidelity. A summary's papers prove where it came from, not that it is accurate.
+> - **V2 Governed-Work Profile (`application/vnd.g1.work.v2+json`):** Attests the **recorded governance** of an artifact's making — never the quality, correctness, or wisdom of the work. Coverage is exactly the instrumented work sites (uninstrumented work is `UNPAPERED`, and verification says so). A work record is the signing worker's attributable, permanent, checkable claim about which rules it applied; it does not make false claims impossible. Rules are issued by named humans (`issued_by` MUST be a person, never an organization or agent).
 
 [![CI](https://img.shields.io/badge/CI-Go%20%2B%20Python%20Matrix-brightgreen.svg)](.github/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -63,9 +64,10 @@ See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the complete operational, pipeline,
 
 ## Repository Layout
 
-- [spec/DERIVATION_RECORD_V1.md](spec/DERIVATION_RECORD_V1.md) — Normative Derivation Record v1 specification (DSSE PAE, RFC 8785 JCS, RFC 6962 Merkle trees, float32 vector hashing, inheritance lattice).
-- [docs/WORKFLOW.md](docs/WORKFLOW.md) — End-to-end pipeline, SecOps, incident-response, and rollout workflow guide.
-- [schemas/](schemas/) — JSON Schema Draft 2020-12 definitions (`derivation.v1.schema.json`, `evidence.v1.schema.json`).
+- [spec/DERIVATION_RECORD_V1.md](spec/DERIVATION_RECORD_V1.md) — Normative V1 Derivation Record specification (`application/vnd.g1.derivation.v1+json`).
+- [spec/GOVERNED_WORK_V2.md](spec/GOVERNED_WORK_V2.md) — Normative V2 Governed-Work Profile & Rule Registry specification (`application/vnd.g1.work.v2+json`).
+- [docs/WORKFLOW.md](docs/WORKFLOW.md) — End-to-end pipeline, SecOps, governed-work, and rollout workflow guide.
+- [schemas/](schemas/) — JSON Schema Draft 2020-12 definitions (`derivation.v1.schema.json`, `work.v2.schema.json`, `rule.v2.schema.json`, `evidence.v1.schema.json`).
 - [cmd/g1-pedigree-core/](cmd/g1-pedigree-core/) — Single static Go binary entrypoint.
 - [pkg/](pkg/) — Reusable Go libraries (`pkg/crypto`, `pkg/record`, `pkg/verifier`).
 - [internal/](internal/) — Core store (`WALStore`), WORM evidence log, cascade service, RBAC HTTP API, and embedded Console UI (`//go:embed`).
@@ -131,6 +133,10 @@ python scripts/run_all_verifications.py
 | `POST /v1/absence/scan`, `GET /v1/absence/report` | `operator`, `admin` (`auditor` read) | Shadow-pipeline absence detection across integrated stores |
 | `GET /v1/evidence`, `GET /v1/evidence/export`, `GET /v1/evidence/verify` | `auditor`, `admin` | WORM hash-chain inspection & NDJSON export |
 | `GET /v1/sinks`, `POST /v1/sinks`, `POST /v1/keys/rotate` | `admin` | SIEM webhook sinks (write-only secrets) & overlapping key rotation |
+| `POST /v2/rules`, `POST /v2/rules/{id}/supersede`, `POST /v2/rules/{id}/{ver}/revoke` | `operator`, `admin` | V2 Standing Rule Registry (named human `issued_by`, immutable versions & signed status transitions) |
+| `GET /v2/rules/{id}/{ver}`, `GET /v2/rules/in-force` | `verifier`, `pipeline`, `auditor`, `operator`, `admin` | Resolve rule version + current status; query `in_force(at, scope)` |
+| `POST /v2/work/sign`, `POST /v2/work`, `POST /v2/work/verify` | `pipeline`/`verifier`+ | V2 mint-at-work signing, registration, and fail-closed verification (`VERIFIED`, `STALE`, `UNPAPERED`, `AUTHORITY_POSTDATES_WORK`, `RULE_NOT_IN_FORCE_AT_MINT`) |
+| `GET /v2/index/artifacts-by-rule/{id}`, `GET /v2/index/papers-for/{fp}`, `GET /v2/papers/{fp}` | `verifier`, `pipeline`, `auditor`, `operator`, `admin` | V2 reverse-index queries & request-time Papers View (HTML fragment + plain text) |
 
 ---
 

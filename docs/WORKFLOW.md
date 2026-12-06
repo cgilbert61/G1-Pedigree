@@ -105,3 +105,26 @@ Auditors click **Verify Hash Chain** in the **WORM Evidence & Sinks** tab (or ru
 ### Crash Recovery Guarantee
 - Every store mutation (including multi-descendant revocations) is persisted as a single length/SHA-256-checksummed, Ed25519-signed WAL frame with `fsync`.
 - If the `g1-pedigree-core` process is killed (`SIGKILL`) mid-flight, deterministic replay on restart discards any torn trailing frame and guarantees every cascade is either **100% applied** or **100% absent**.
+
+---
+
+## 5. V2 Governed-Work Profile Workflow (`application/vnd.g1.work.v2+json`)
+
+### Fences
+- The profile attests the **recorded governance** of an artifact's making. It never attests the quality, correctness, or wisdom of the work.
+- Coverage is exactly the instrumented work sites. Uninstrumented work is `UNPAPERED` and verification says so.
+- A work record is the signing worker's signed claim about which rules it applied. The system makes a false claim attributable (worker identity is in the record), permanent (signed, logged), and checkable (against the registry's timestamps). It does not make false claims impossible.
+- Rules are issued by named humans. The registry records who; it cannot make an organization stand in for a person, and `issued_by` MUST be a person.
+
+### CLI Workflow (`pedigree rule` & `pedigree work`)
+1. **Issue a standing rule (named human):**
+   `pedigree rule issue R-001 --statement "Vendor prices out of the body; links in the sources." --issuer-id chuck@g1163rt.ai --issuer-name "Chuck Gilbert" --scope article`
+2. **Mint-at-work signing (`--scope` freezes `in_force(now, scope)` at mint):**
+   `pedigree work sign --artifact-path ./article.md --media-type text/markdown --locator articles/2026-12-06/article.md --op-class edit --summary "Rebuilt article under standing rules" --worker-id agent-writer-1 --worker-kind agent --worker-name "Editorial Worker" --scope article --effect "R-001:removed:Removed vendor pricing table from section 3; moved vendor links to Sources."`
+3. **Render request-time Papers View (HTML fragment or plain text):**
+   `pedigree work papers <artifact_sha256> --format text`
+4. **Enumerate every artifact shaped by a rule across workers:**
+   `pedigree work by-rule R-001`
+5. **Revoke or supersede a rule (verify-time staleness, zero in-place mutation):**
+   `pedigree rule revoke R-001 --version 1 --reason "Policy retired" --issuer-id chuck@g1163rt.ai --issuer-name "Chuck Gilbert"`
+   All citing artifacts immediately verify as **`STALE`** naming the revocation record, without modifying any artifact or signed record, and the verdict transition is appended to the WORM evidence log.

@@ -30,7 +30,14 @@
         "revocation_cascade",
         "deletion_proof_issued",
         "absence_detected",
-        "key_rotated"
+        "key_rotated",
+        "rule_issued",
+        "rule_superseded",
+        "rule_revoked",
+        "work_minted",
+        "work_registered",
+        "work_verdict_changed",
+        "work_verification_failed"
       ]
     },
     "prev_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },

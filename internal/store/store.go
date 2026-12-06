@@ -14,6 +14,7 @@ import (
 
 	"github.com/g1163rt/g1-pedigree/pkg/crypto"
 	"github.com/g1163rt/g1-pedigree/pkg/record"
+	"github.com/g1163rt/g1-pedigree/pkg/work"
 )
 
 var (
@@ -100,6 +101,20 @@ type Store interface {
 	ListAbsences() []AbsenceEntry
 	PutSIEMSink(cfg SIEMSinkConfig) error
 	ListSIEMSinks() []SIEMSinkConfig
+	// V2 Governed-Work Profile & Rule Registry partition (additive, zero v1 impact)
+	PutRule(env crypto.DSSEEnvelope, r work.RuleRecord) (*work.StoredRule, error)
+	ApplyRuleStatus(env crypto.DSSEEnvelope, tr work.RuleStatusTransition) (*work.StoredRule, error)
+	ResolveRule(ruleID string, version int) (*work.StoredRule, error)
+	LatestRuleVersion(ruleID string) int
+	ListRules() []*work.StoredRule
+	InForceRules(at time.Time, scope string) []*work.StoredRule
+	PutWorkRecord(env crypto.DSSEEnvelope, payload work.WorkPayload) (*work.StoredWorkRecord, error)
+	GetWorkRecord(recordID string) (*work.StoredWorkRecord, error)
+	ListWorkRecords() []*work.StoredWorkRecord
+	ArtifactsByRule(ruleID string, version *int) []WorkRuleCitation
+	PapersFor(fingerprint string) []*work.StoredWorkRecord
+	GetLastWorkVerdict(recordID string) (string, bool)
+	SetLastWorkVerdict(recordID, verdict string)
 	Snapshot() error
 	Close() error
 }
@@ -154,6 +169,15 @@ type WALStore struct {
 	absences    []AbsenceEntry
 	sinks       map[string]SIEMSinkConfig
 	replayedSeq uint64
+
+	// V2 namespaced partition (rules, transitions, governed-work records & reverse indices)
+	rules             map[string]map[int]*work.StoredRule
+	ruleTransitions   map[string][]work.RuleStatusTransition // "rule_id:version" -> chronological transitions
+	workRecords       map[string]*work.StoredWorkRecord
+	workByArtifact    map[string][]string // artifact.fingerprint -> []record_id
+	workByRule        map[string][]string // rule_id -> []record_id
+	workByRuleVersion map[string][]string // "rule_id:version" -> []record_id
+	lastWorkVerdict   map[string]string   // record_id -> last observed verdict (for evidence-log transitions)
 }
 
 // OpenWALStore opens or creates a WALStore in dir and deterministically replays its WAL.
@@ -170,9 +194,16 @@ func OpenWALStore(dir string, kr *crypto.KeyRing) (*WALStore, error) {
 		reverseIdx:   make(map[string]map[string]struct{}),
 		locatorIdx:   make(map[string]string),
 		cascades:     make(map[string]CascadeCommit),
-		dockets:      make(map[string]*record.DocketRecord),
-		docketEnvs:   make(map[string]*crypto.DSSEEnvelope),
-		sinks:        make(map[string]SIEMSinkConfig),
+		dockets:           make(map[string]*record.DocketRecord),
+		docketEnvs:        make(map[string]*crypto.DSSEEnvelope),
+		sinks:             make(map[string]SIEMSinkConfig),
+		rules:             make(map[string]map[int]*work.StoredRule),
+		ruleTransitions:   make(map[string][]work.RuleStatusTransition),
+		workRecords:       make(map[string]*work.StoredWorkRecord),
+		workByArtifact:    make(map[string][]string),
+		workByRule:        make(map[string][]string),
+		workByRuleVersion: make(map[string][]string),
+		lastWorkVerdict:   make(map[string]string),
 	}
 
 	if err := s.replayWAL(); err != nil {
@@ -368,6 +399,8 @@ func (s *WALStore) applyEntryLocked(entry walEntry) error {
 			return err
 		}
 		s.sinks[cfg.SinkID] = cfg
+	case "v2_put_rule", "v2_rule_status", "v2_put_work":
+		return s.applyV2EntryLocked(entry)
 	default:
 		return fmt.Errorf("unknown wal op %q", entry.Op)
 	}

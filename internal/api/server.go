@@ -135,6 +135,9 @@ func (s *Server) registerRoutes() {
 	// Local Docket trust-anchor endpoints (for standalone & Docker composition testing)
 	s.mux.HandleFunc("POST /v1/trust/docket", s.requireRoles([]string{"admin", "operator", "pipeline"}, s.handleRegisterDocket))
 	s.mux.HandleFunc("POST /v1/trust/docket/{docket_id}/revoke", s.requireRoles([]string{"admin", "operator"}, s.handleRevokeDocket))
+
+	// V2 Governed-Work Profile & Rule Registry endpoints (additive, zero v1 impact)
+	s.registerWorkRoutes()
 }
 
 func (s *Server) authenticate(r *http.Request) (Principal, bool) {

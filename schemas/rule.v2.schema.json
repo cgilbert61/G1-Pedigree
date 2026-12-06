@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://g1163rt.ai/schemas/pedigree/rule.v2.schema.json",
+  "title": "G1 Pedigree Standing Rule Record Payload v2",
+  "description": "Payload schema for application/vnd.g1.rule.v2+json inside a DSSE Ed25519 envelope.",
+  "type": "object",
+  "required": [
+    "rule_id",
+    "version",
+    "statement",
+    "issued_by",
+    "issued_at",
+    "scope",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "rule_id": { "type": "string", "minLength": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "statement": { "type": "string", "minLength": 1 },
+    "issued_by": {
+      "type": "object",
+      "required": ["principal_id", "display_name"],
+      "additionalProperties": false,
+      "properties": {
+        "principal_id": { "type": "string", "minLength": 1 },
+        "display_name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "scope": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "supersedes": {
+      "type": ["object", "null"],
+      "required": ["rule_id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "rule_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "superseded", "revoked"]
+    },
+    "expiry": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "classification": {
+      "type": "string",
+      "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED", "SECRET"]
+    },
+    "handling_terms": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

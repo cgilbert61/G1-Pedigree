@@ -13,15 +13,19 @@ from g1_pedigree.crypto import (
     verify_merkle_proof,
 )
 from g1_pedigree.verifier import PedigreeVerificationError, PedigreeVerifier
+from g1_pedigree.work import PAYLOAD_TYPE_RULE_V2, PAYLOAD_TYPE_WORK_V2, WorkClient
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "LocalEd25519Signer",
+    "PAYLOAD_TYPE_RULE_V2",
+    "PAYLOAD_TYPE_WORK_V2",
     "PedigreeClient",
     "PedigreeError",
     "PedigreeVerificationError",
     "PedigreeVerifier",
+    "WorkClient",
     "__version__",
     "canonical_json",
     "compute_sources_root",
