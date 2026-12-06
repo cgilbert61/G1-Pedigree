@@ -50,6 +50,63 @@ def vector_sha256_hex(vec: Sequence[float]) -> str:
     return sha256_hex(buf)
 
 
+def quantize_sq8(vec: Sequence[float], scale: float, offset: float = 0.0) -> bytes:
+    """Deterministic SQ8 canonical bytes matching Go core:
+    uint32_le(dim) || float32_le(scale) || float32_le(offset) || uint8[dim]
+    """
+    if scale <= 0:
+        raise ValueError("sq8 scale must be > 0")
+    n = len(vec)
+    # Match Go's float32 subtraction + math.Round (half away from zero)
+    f32_scale = struct.unpack("<f", struct.pack("<f", float(scale)))[0]
+    f32_offset = struct.unpack("<f", struct.pack("<f", float(offset)))[0]
+    header = struct.pack("<Iff", n, f32_scale, f32_offset)
+    qbytes = bytearray(n)
+    for i, x in enumerate(vec):
+        fx = struct.unpack("<f", struct.pack("<f", float(x)))[0]
+        val = (fx - f32_offset) / f32_scale
+        # Round half away from zero to match Go math.Round
+        q = int(val + 0.5) if val >= 0 else int(val - 0.5)
+        if q < 0:
+            q = 0
+        elif q > 255:
+            q = 255
+        qbytes[i] = q
+    return header + bytes(qbytes)
+
+
+def sq8_vector_sha256_hex(vec: Sequence[float], scale: float, offset: float = 0.0) -> str:
+    return sha256_hex(quantize_sq8(vec, scale, offset))
+
+
+def quantize_binary(vec: Sequence[float], threshold: float = 0.0) -> bytes:
+    """Deterministic binary quantized bytes matching Go core:
+    uint32_le(dim) || float32_le(threshold) || packed_bits (LSB-first per byte)
+    """
+    n = len(vec)
+    f32_thresh = struct.unpack("<f", struct.pack("<f", float(threshold)))[0]
+    num_bytes = (n + 7) // 8
+    packed = bytearray(num_bytes)
+    for i, x in enumerate(vec):
+        fx = struct.unpack("<f", struct.pack("<f", float(x)))[0]
+        if fx >= f32_thresh:
+            packed[i // 8] |= 1 << (i % 8)
+    return struct.pack("<If", n, f32_thresh) + bytes(packed)
+
+
+def binary_vector_sha256_hex(vec: Sequence[float], threshold: float = 0.0) -> str:
+    return sha256_hex(quantize_binary(vec, threshold))
+
+
+def pq_vector_sha256_hex(codes: Sequence[int], codebook_sha256: str) -> str:
+    """Canonical PQ digest matching Go core: uint32_le(subvectors) || codebook_sha256_bytes || uint8[subvectors]."""
+    cb_bytes = bytes.fromhex(codebook_sha256)
+    if len(cb_bytes) != 32:
+        raise ValueError("codebook_sha256 must be 64 hex chars")
+    buf = struct.pack("<I", len(codes)) + cb_bytes + bytes(int(c) & 0xFF for c in codes)
+    return sha256_hex(buf)
+
+
 def canonical_json(obj: Any) -> bytes:
     """RFC 8785-style deterministic compact JSON matching Go core."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

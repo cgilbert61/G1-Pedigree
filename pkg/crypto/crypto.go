@@ -55,6 +55,72 @@ func VectorSHA256Hex(vec []float32) string {
 	return SHA256Hex(buf)
 }
 
+// QuantizeSQ8 deterministically quantizes a float32 vector to SQ8 canonical bytes:
+// uint32_le(dim) || float32_le(scale) || float32_le(offset) || uint8(q[0]) || ... || uint8(q[n-1])
+// where q[i] = clamp(round((v[i] - offset) / scale), 0, 255).
+func QuantizeSQ8(vec []float32, scale, offset float32) ([]byte, error) {
+	if scale <= 0 {
+		return nil, errors.New("sq8 scale must be > 0")
+	}
+	buf := make([]byte, 12+len(vec))
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(len(vec)))
+	binary.LittleEndian.PutUint32(buf[4:8], math.Float32bits(scale))
+	binary.LittleEndian.PutUint32(buf[8:12], math.Float32bits(offset))
+	for i, v := range vec {
+		q := math.Round(float64(v-offset) / float64(scale))
+		if q < 0 {
+			q = 0
+		} else if q > 255 {
+			q = 255
+		}
+		buf[12+i] = byte(q)
+	}
+	return buf, nil
+}
+
+// SQ8VectorSHA256Hex returns the exact SHA-256 hex digest of the canonical SQ8 bytes.
+func SQ8VectorSHA256Hex(vec []float32, scale, offset float32) (string, error) {
+	b, err := QuantizeSQ8(vec, scale, offset)
+	if err != nil {
+		return "", err
+	}
+	return SHA256Hex(b), nil
+}
+
+// QuantizeBinary deterministically quantizes a float32 vector to packed binary bytes:
+// uint32_le(dim) || float32_le(threshold) || packed_bits (LSB-first per byte).
+func QuantizeBinary(vec []float32, threshold float32) []byte {
+	numBytes := (len(vec) + 7) / 8
+	buf := make([]byte, 8+numBytes)
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(len(vec)))
+	binary.LittleEndian.PutUint32(buf[4:8], math.Float32bits(threshold))
+	for i, v := range vec {
+		if v >= threshold {
+			buf[8+i/8] |= 1 << uint(i%8)
+		}
+	}
+	return buf
+}
+
+// BinaryVectorSHA256Hex returns the exact SHA-256 hex digest of the canonical binary quantized bytes.
+func BinaryVectorSHA256Hex(vec []float32, threshold float32) string {
+	return SHA256Hex(QuantizeBinary(vec, threshold))
+}
+
+// PQVectorSHA256Hex computes the canonical SHA-256 of PQ codes bound to a fixed codebook SHA-256:
+// uint32_le(subvectors) || codebook_sha256_raw_32_bytes || uint8(code[0]) || ... || uint8(code[m-1])
+func PQVectorSHA256Hex(codes []uint8, codebookSHA256 string) (string, error) {
+	cbBytes, err := hex.DecodeString(codebookSHA256)
+	if err != nil || len(cbBytes) != 32 {
+		return "", errors.New("codebook_sha256 must be 64 lowercase hex chars")
+	}
+	buf := make([]byte, 4+32+len(codes))
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(len(codes)))
+	copy(buf[4:36], cbBytes)
+	copy(buf[36:], codes)
+	return SHA256Hex(buf), nil
+}
+
 // CanonicalJSON serializes any JSON-compatible value into compact RFC 8785-style
 // canonical JSON with recursively sorted UTF-8 keys and no insignificant whitespace.
 func CanonicalJSON(v any) ([]byte, error) {

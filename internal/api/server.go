@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -110,6 +111,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /v1/verify", s.requireRoles([]string{"admin", "operator", "pipeline", "verifier", "auditor"}, s.handleVerify))
 	s.mux.HandleFunc("GET /v1/records", s.requireRoles([]string{"admin", "operator", "pipeline", "verifier", "auditor"}, s.handleListRecords))
 	s.mux.HandleFunc("GET /v1/ancestry/{record_id}", s.requireRoles([]string{"admin", "operator", "pipeline", "verifier", "auditor"}, s.handleAncestry))
+	s.mux.HandleFunc("GET /v1/papers/{record_id}", s.requireRoles([]string{"admin", "operator", "pipeline", "verifier", "auditor"}, s.handleV1PapersView))
 	s.mux.HandleFunc("GET /v1/descendants/{source_ref}", s.requireRoles([]string{"admin", "operator", "pipeline", "verifier", "auditor"}, s.handleDescendants))
 
 	// Revocation & cascade
@@ -570,6 +572,80 @@ func (s *Server) handleAncestry(w http.ResponseWriter, r *http.Request, p Princi
 		return
 	}
 	writeJSON(w, http.StatusOK, tree)
+}
+
+func (s *Server) handleV1PapersView(w http.ResponseWriter, r *http.Request, p Principal) {
+	recordID := r.PathValue("record_id")
+	sr, err := s.store.GetRecord(recordID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	contentSHA := r.URL.Query().Get("content_sha256")
+	allowChain := strings.EqualFold(r.URL.Query().Get("allow_chain_anchored"), "true") || sr.Payload.Derivative.StoreQuantization != nil
+	verdict := s.verifier.Verify(verifier.VerifyRequest{
+		RecordID:           recordID,
+		Locator:            sr.Locator,
+		ContentSHA256:      contentSHA,
+		AllowChainAnchored: allowChain && contentSHA == "",
+		EnforcementMode:    "enforce",
+		CallSite:           "use",
+	})
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
+			format = "html"
+		} else if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "application/json") {
+			format = "json"
+		} else {
+			format = "text"
+		}
+	}
+	switch format {
+	case "json":
+		writeJSON(w, http.StatusOK, map[string]any{"record": sr, "verdict": verdict})
+	case "html":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		var b strings.Builder
+		fmt.Fprintf(&b, `<section class="g1-papers-view" data-basis="%s">`, html.EscapeString(verdict.VerificationBasis))
+		fmt.Fprintf(&b, `<h4>G1 Pedigree Derivation Papers — <code>%s</code></h4>`, html.EscapeString(recordID))
+		fmt.Fprintf(&b, `<p><strong>Artifact Class:</strong> %s · <strong>Classification:</strong> %s (%s)</p>`,
+			html.EscapeString(sr.Payload.Derivative.ArtifactClass),
+			html.EscapeString(sr.Payload.Classification.Level),
+			html.EscapeString(sr.Payload.Classification.ProvenanceBasis))
+		fmt.Fprintf(&b, `<p><strong>Verification Basis:</strong> <code>%s</code></p>`, html.EscapeString(verdict.VerificationBasis))
+		if verdict.BasisNotice != "" {
+			fmt.Fprintf(&b, `<p class="g1-basis-notice"><em>%s</em></p>`, html.EscapeString(verdict.BasisNotice))
+		}
+		fmt.Fprintf(&b, `<p><strong>Transform:</strong> %s · <strong>Authority Human:</strong> %s</p></section>`,
+			html.EscapeString(sr.Payload.Transform.Class),
+			html.EscapeString(sr.Payload.Authority.HumanID))
+		_, _ = w.Write([]byte(b.String()))
+	default:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		var b strings.Builder
+		fmt.Fprintf(&b, "G1 PEDIGREE — DERIVATION PAPERS VIEW\n")
+		fmt.Fprintf(&b, "Record ID:          %s\n", recordID)
+		fmt.Fprintf(&b, "Artifact Class:     %s\n", sr.Payload.Derivative.ArtifactClass)
+		fmt.Fprintf(&b, "Classification:     %s (%s)\n", sr.Payload.Classification.Level, sr.Payload.Classification.ProvenanceBasis)
+		fmt.Fprintf(&b, "Valid:              %v\n", verdict.Valid)
+		fmt.Fprintf(&b, "Verification Basis: %s\n", verdict.VerificationBasis)
+		if verdict.MatchedRepresentation != "" {
+			fmt.Fprintf(&b, "Representation:     %s\n", verdict.MatchedRepresentation)
+		}
+		if verdict.BasisNotice != "" {
+			fmt.Fprintf(&b, "Basis Notice:       %s\n", verdict.BasisNotice)
+		}
+		fmt.Fprintf(&b, "Transform:          %s\n", sr.Payload.Transform.Class)
+		fmt.Fprintf(&b, "Authority Human:    %s\n", sr.Payload.Authority.HumanID)
+		_, _ = w.Write([]byte(b.String()))
+	}
 }
 
 func (s *Server) handleDescendants(w http.ResponseWriter, r *http.Request, p Principal) {

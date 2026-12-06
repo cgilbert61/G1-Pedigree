@@ -45,6 +45,7 @@ var ValidArtifactClasses = map[string]bool{
 var ValidTransformClasses = map[string]bool{
 	"chunk":            true,
 	"embed":            true,
+	"quantize":         true,
 	"summarize":        true,
 	"extract":          true,
 	"memory_write":     true,
@@ -58,6 +59,7 @@ var ValidTransformClasses = map[string]bool{
 // MechanicalTransforms must not invent a model_id.
 var MechanicalTransforms = map[string]bool{
 	"chunk":            true,
+	"quantize":         true,
 	"dataset_assembly": true,
 	"aggregate":        true,
 }
@@ -89,15 +91,32 @@ func (l Locator) String() string {
 	return fmt.Sprintf("%s:%s:%s", l.System, l.Store, l.Key)
 }
 
+// AlternateRepresentation declares a deterministic quantized fingerprint for a derivative vector.
+type AlternateRepresentation struct {
+	Method         string         `json:"method"`
+	Parameters     map[string]any `json:"parameters"`
+	ContentSHA256  string         `json:"content_sha256"`
+	CodebookSHA256 string         `json:"codebook_sha256,omitempty"`
+}
+
+// StoreQuantizationConfig declares store-internal quantization for chain-anchored verification.
+type StoreQuantizationConfig struct {
+	StoreSystem string         `json:"store_system"`
+	Method      string         `json:"method"`
+	Parameters  map[string]any `json:"parameters,omitempty"`
+}
+
 // Derivative describes the artifact (or batch) being born.
 type Derivative struct {
-	ArtifactClass string   `json:"artifact_class"`
-	ContentSHA256 string   `json:"content_sha256"`
-	BatchMode     string   `json:"batch_mode,omitempty"` // "single" (default) or "batch"
-	ItemsRoot     string   `json:"items_root,omitempty"`
-	ItemCount     int      `json:"item_count,omitempty"`
-	Locator       *Locator `json:"locator,omitempty"`
-	SizeBytes     int64    `json:"size_bytes"`
+	ArtifactClass            string                    `json:"artifact_class"`
+	ContentSHA256            string                    `json:"content_sha256"`
+	BatchMode                string                    `json:"batch_mode,omitempty"` // "single" (default) or "batch"
+	ItemsRoot                string                    `json:"items_root,omitempty"`
+	ItemCount                int                       `json:"item_count,omitempty"`
+	Locator                  *Locator                  `json:"locator,omitempty"`
+	SizeBytes                int64                     `json:"size_bytes"`
+	AlternateRepresentations []AlternateRepresentation `json:"alternate_representations,omitempty"`
+	StoreQuantization        *StoreQuantizationConfig  `json:"store_quantization,omitempty"`
 }
 
 // SourceRef names one source artifact contributing to the derivation.
@@ -279,6 +298,31 @@ func (p *DerivationPayload) Validate() error {
 	}
 	if p.Derivative.SizeBytes < 0 {
 		return errors.New("derivative.size_bytes must be >= 0")
+	}
+	sourceHashes := make(map[string]bool, len(p.Sources))
+	for _, s := range p.Sources {
+		sourceHashes[s.ContentSHA256] = true
+	}
+	for i, alt := range p.Derivative.AlternateRepresentations {
+		if strings.TrimSpace(alt.Method) == "" {
+			return fmt.Errorf("derivative.alternate_representations[%d]: method is required", i)
+		}
+		if !hex64Re.MatchString(alt.ContentSHA256) {
+			return fmt.Errorf("derivative.alternate_representations[%d]: content_sha256 must be 64 lowercase hex chars", i)
+		}
+		if strings.EqualFold(alt.Method, "pq") {
+			if !hex64Re.MatchString(alt.CodebookSHA256) {
+				return fmt.Errorf("derivative.alternate_representations[%d]: pq requires 64-hex codebook_sha256", i)
+			}
+			if !sourceHashes[alt.CodebookSHA256] {
+				return fmt.Errorf("derivative.alternate_representations[%d]: pq codebook_sha256 must be recorded as a source in sources[]", i)
+			}
+		}
+	}
+	if p.Derivative.StoreQuantization != nil {
+		if strings.TrimSpace(p.Derivative.StoreQuantization.StoreSystem) == "" || strings.TrimSpace(p.Derivative.StoreQuantization.Method) == "" {
+			return errors.New("derivative.store_quantization requires store_system and method")
+		}
 	}
 	if p.Derivative.BatchMode == "batch" {
 		if !hex64Re.MatchString(p.Derivative.ItemsRoot) {

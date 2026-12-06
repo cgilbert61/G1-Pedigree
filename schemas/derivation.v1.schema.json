@@ -76,6 +76,30 @@
         "size_bytes": {
           "type": "integer",
           "minimum": 0
+        },
+        "alternate_representations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["method", "parameters", "content_sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "method": { "type": "string", "minLength": 1 },
+              "parameters": { "type": "object" },
+              "content_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "codebook_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "store_quantization": {
+          "type": ["object", "null"],
+          "required": ["store_system", "method"],
+          "additionalProperties": false,
+          "properties": {
+            "store_system": { "type": "string", "minLength": 1 },
+            "method": { "type": "string", "minLength": 1 },
+            "parameters": { "type": "object" }
+          }
         }
       }
     },
@@ -127,6 +151,7 @@
           "enum": [
             "chunk",
             "embed",
+            "quantize",
             "summarize",
             "extract",
             "memory_write",

@@ -7,7 +7,7 @@ from typing import Any, Callable, Sequence
 import httpx
 
 from g1_pedigree.client import PedigreeClient
-from g1_pedigree.crypto import vector_sha256_hex
+from g1_pedigree.crypto import sq8_vector_sha256_hex, vector_sha256_hex
 from g1_pedigree.verifier import PedigreeVerifier
 
 
@@ -20,11 +20,17 @@ class QdrantPedigreeWrapper:
         collection: str,
         verifier: PedigreeVerifier,
         client: PedigreeClient | None = None,
+        quantization_mode: str = "exact",
+        sq8_scale: float = 0.01,
+        sq8_offset: float = 0.0,
     ):
         self.qdrant_url = qdrant_url.rstrip("/")
         self.collection = collection
         self.verifier = verifier
         self.pedigree_client = client or verifier.client
+        self.quantization_mode = quantization_mode  # "exact", "sq8_alternate", or "chain_anchored"
+        self.sq8_scale = sq8_scale
+        self.sq8_offset = sq8_offset
         self._http = httpx.Client(base_url=self.qdrant_url, timeout=10.0, trust_env=False)
 
     def close(self) -> None:
@@ -97,9 +103,20 @@ class QdrantPedigreeWrapper:
             if not rec_id:
                 continue
             vec = hit.get("vector")
-            vec_hash = vector_sha256_hex(vec) if isinstance(vec, list) else None
+            locator = {"system": "qdrant", "store": self.collection, "key": str(hit.get("id"))}
             try:
-                verdict = self.verifier.verify_use(record_id=rec_id, content_sha256=vec_hash)
+                if self.quantization_mode == "chain_anchored":
+                    verdict = self.verifier.verify_use(
+                        record_id=rec_id,
+                        locator=locator,
+                        allow_chain_anchored=True,
+                    )
+                elif self.quantization_mode == "sq8_alternate" and isinstance(vec, list):
+                    vec_hash = sq8_vector_sha256_hex(vec, self.sq8_scale, self.sq8_offset)
+                    verdict = self.verifier.verify_use(record_id=rec_id, content_sha256=vec_hash)
+                else:
+                    vec_hash = vector_sha256_hex(vec) if isinstance(vec, list) else None
+                    verdict = self.verifier.verify_use(record_id=rec_id, content_sha256=vec_hash)
                 hit["pedigree_verdict"] = verdict
                 verified_hits.append(hit)
             except Exception:

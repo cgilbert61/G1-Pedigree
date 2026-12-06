@@ -1,5 +1,8 @@
 # Schema Changelog
 
+## v2.0.1 (2026-12-06)
+- Additive V1 amendment (`derivation.v1.schema.json`): added `quantize` to `transform.class` enum, and optional `alternate_representations` and `store_quantization` fields on `derivative` for quantized-vector verification (`exact-vector`, `alternate-representation`, `chain-anchored`).
+
 ## v2.0.0 (2026-12-06)
 - Added `work.v2.schema.json` (`application/vnd.g1.work.v2+json`) for the Governed-Work Profile.
 - Added `rule.v2.schema.json` (`application/vnd.g1.rule.v2+json`) for Standing Rule Registry records.

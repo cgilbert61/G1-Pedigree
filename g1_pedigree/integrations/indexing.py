@@ -103,6 +103,9 @@ class IndexingPipelineSigner:
         model_version: str,
         embed_params: dict[str, Any],
         locator: dict[str, str] | None = None,
+        alternate_representations: Sequence[dict[str, Any]] | None = None,
+        store_quantization: dict[str, Any] | None = None,
+        extra_sources: Sequence[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Issue a signed derivation record for an embedding vector bound to its model identity."""
         vec_hash = vector_sha256_hex(vector)
@@ -114,16 +117,24 @@ class IndexingPipelineSigner:
         }
         if locator:
             derivative["locator"] = locator
+        if alternate_representations:
+            derivative["alternate_representations"] = list(alternate_representations)
+        if store_quantization:
+            derivative["store_quantization"] = dict(store_quantization)
+
+        sources: list[dict[str, Any]] = [
+            {
+                "ref_type": "derivation_record",
+                "ref_id": source_record_id,
+                "content_sha256": source_content_sha256,
+            }
+        ]
+        if extra_sources:
+            sources.extend(extra_sources)
 
         return self.client.sign(
             derivative=derivative,
-            sources=[
-                {
-                    "ref_type": "derivation_record",
-                    "ref_id": source_record_id,
-                    "content_sha256": source_content_sha256,
-                }
-            ],
+            sources=sources,
             transform={
                 "class": "embed",
                 "transformer": {
@@ -134,6 +145,56 @@ class IndexingPipelineSigner:
                 },
                 "pipeline_run_id": self.pipeline_run_id,
                 "parameters_hash": sha256_hex(canonical_json(embed_params)),
+            },
+            authority=self.authority,
+        )
+
+    def sign_quantized_embedding(
+        self,
+        *,
+        quantized_bytes: bytes,
+        embedding_record_id: str,
+        embedding_content_sha256: str,
+        method: str,
+        quant_params: dict[str, Any],
+        locator: dict[str, str] | None = None,
+        extra_sources: Sequence[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Task 1: Mint a mechanical `quantize` derivation record over exact quantized bytes."""
+        q_hash = sha256_hex(quantized_bytes)
+        derivative: dict[str, Any] = {
+            "artifact_class": "embedding",
+            "content_sha256": q_hash,
+            "batch_mode": "single",
+            "size_bytes": len(quantized_bytes),
+        }
+        if locator:
+            derivative["locator"] = locator
+
+        sources: list[dict[str, Any]] = [
+            {
+                "ref_type": "derivation_record",
+                "ref_id": embedding_record_id,
+                "content_sha256": embedding_content_sha256,
+            }
+        ]
+        if extra_sources:
+            sources.extend(extra_sources)
+
+        params_obj = {"method": method, "parameters": quant_params}
+        return self.client.sign(
+            derivative=derivative,
+            sources=sources,
+            transform={
+                "class": "quantize",
+                "transformer": {
+                    "service_id": self.service_id,
+                    "service_version": self.service_version,
+                    "model_id": None,
+                    "model_version": None,
+                },
+                "pipeline_run_id": self.pipeline_run_id,
+                "parameters_hash": sha256_hex(canonical_json(params_obj)),
             },
             authority=self.authority,
         )

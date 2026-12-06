@@ -54,12 +54,14 @@ class PedigreeVerifier:
         locator: dict[str, str] | None = None,
         content_sha256: str | None = None,
         merkle_proof: Sequence[dict[str, str]] | None = None,
+        allow_chain_anchored: bool = False,
     ) -> dict[str, Any]:
         return self._verify(
             record_id=record_id,
             locator=locator,
             content_sha256=content_sha256,
             merkle_proof=merkle_proof,
+            allow_chain_anchored=allow_chain_anchored,
             call_site="use",
             require_locator=False,
         )
@@ -73,6 +75,7 @@ class PedigreeVerifier:
         merkle_proof: Sequence[dict[str, str]] | None,
         call_site: str,
         require_locator: bool,
+        allow_chain_anchored: bool = False,
     ) -> dict[str, Any]:
         try:
             verdict = self.client.verify(
@@ -80,6 +83,7 @@ class PedigreeVerifier:
                 locator=locator,
                 content_sha256=content_sha256,
                 merkle_proof=merkle_proof,
+                allow_chain_anchored=allow_chain_anchored,
                 enforcement_mode=self.mode,
                 call_site=call_site,
                 reject_external=self.reject_external,

@@ -104,6 +104,7 @@ class PedigreeClient:
         locator: dict[str, str] | None = None,
         content_sha256: str | None = None,
         merkle_proof: Sequence[dict[str, str]] | None = None,
+        allow_chain_anchored: bool = False,
         enforcement_mode: str = "enforce",
         call_site: str = "use",
         reject_external: bool = False,
@@ -114,6 +115,7 @@ class PedigreeClient:
             "call_site": call_site,
             "reject_external": reject_external,
             "require_locator": require_locator,
+            "allow_chain_anchored": allow_chain_anchored,
         }
         if record_id:
             body["record_id"] = record_id

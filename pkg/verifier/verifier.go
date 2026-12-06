@@ -10,7 +10,14 @@ import (
 	"github.com/g1163rt/g1-pedigree/pkg/record"
 )
 
-const DefaultMaxChainDepth = 32
+const (
+	DefaultMaxChainDepth = 32
+
+	BasisExactVector             = "exact-vector"
+	BasisAlternateRepresentation = "alternate-representation"
+	BasisChainAnchored           = "chain-anchored"
+	ChainAnchoredNotice          = "chain-anchored: attests the record and its lineage, not the returned vector's bytes"
+)
 
 // VerifyRequest describes a derivative verification check at admission or point-of-use.
 type VerifyRequest struct {
@@ -18,6 +25,7 @@ type VerifyRequest struct {
 	Locator            *record.Locator          `json:"locator,omitempty"`
 	ContentSHA256      string                   `json:"content_sha256,omitempty"`
 	MerkleProof        []crypto.MerkleProofStep `json:"merkle_proof,omitempty"`
+	AllowChainAnchored bool                     `json:"allow_chain_anchored,omitempty"`
 	EnforcementMode    string                   `json:"enforcement_mode,omitempty"` // "enforce" (default) or "audit"
 	CallSite           string                   `json:"call_site,omitempty"`        // "admission" or "use"
 	RejectExternal     bool                     `json:"reject_external,omitempty"`
@@ -36,20 +44,23 @@ type FailedLink struct {
 
 // Verdict is the fail-closed verification result.
 type Verdict struct {
-	Valid           bool       `json:"valid"`
-	Allowed         bool       `json:"allowed"` // equals Valid in enforce mode; true in audit mode (with Valid=false logged)
-	EnforcementMode string     `json:"enforcement_mode"`
-	CallSite        string     `json:"call_site"`
-	RecordID        string     `json:"record_id,omitempty"`
-	Classification  string     `json:"classification,omitempty"`
-	HandlingTerms   []string   `json:"handling_terms,omitempty"`
-	ProvenanceBasis string     `json:"provenance_basis,omitempty"` // "examined" or "declared"
-	HasExternal     bool       `json:"has_external_claim"`
-	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
-	ChainDepth      int        `json:"chain_depth"`
-	LinksChecked    int        `json:"links_checked"`
-	FailedLink      *FailedLink `json:"failed_link,omitempty"`
-	CheckedAt       time.Time  `json:"checked_at"`
+	Valid                 bool        `json:"valid"`
+	Allowed               bool        `json:"allowed"` // equals Valid in enforce mode; true in audit mode (with Valid=false logged)
+	EnforcementMode       string      `json:"enforcement_mode"`
+	CallSite              string      `json:"call_site"`
+	VerificationBasis     string      `json:"verification_basis,omitempty"` // exact-vector, alternate-representation, chain-anchored
+	MatchedRepresentation string      `json:"matched_representation,omitempty"`
+	BasisNotice           string      `json:"basis_notice,omitempty"`
+	RecordID              string      `json:"record_id,omitempty"`
+	Classification        string      `json:"classification,omitempty"`
+	HandlingTerms         []string    `json:"handling_terms,omitempty"`
+	ProvenanceBasis       string      `json:"provenance_basis,omitempty"` // "examined" or "declared"
+	HasExternal           bool        `json:"has_external_claim"`
+	ExpiresAt             *time.Time  `json:"expires_at,omitempty"`
+	ChainDepth            int         `json:"chain_depth"`
+	LinksChecked          int         `json:"links_checked"`
+	FailedLink            *FailedLink `json:"failed_link,omitempty"`
+	CheckedAt             time.Time   `json:"checked_at"`
 }
 
 // AncestryNode represents a node in the full ancestry tree for auditors and the Console UI.
@@ -155,16 +166,50 @@ func (e *Engine) Verify(req VerifyRequest) Verdict {
 		return fail("derivation_record", sr.Payload.RecordID, 0, "LOCATOR_REQUIRED", "locator is required before admission verification")
 	}
 
-	// Verify content fingerprint (either direct match or batch Merkle inclusion proof)
+	// Verify content fingerprint using exact matching only (no fuzzy matching, no silent fallback)
 	if req.ContentSHA256 != "" {
 		if sr.Payload.Derivative.BatchMode == "batch" && len(req.MerkleProof) > 0 {
 			if !crypto.VerifyMerkleProof([]byte(req.ContentSHA256), req.MerkleProof, sr.Payload.Derivative.ItemsRoot) {
 				return fail("derivation_record", sr.Payload.RecordID, 0, "MERKLE_PROOF_INVALID", "item does not verify against batch items_root")
 			}
-		} else if sr.Payload.Derivative.ContentSHA256 != req.ContentSHA256 {
-			return fail("derivation_record", sr.Payload.RecordID, 0, "CONTENT_HASH_MISMATCH",
-				fmt.Sprintf("presented content_sha256 %s != recorded %s", req.ContentSHA256, sr.Payload.Derivative.ContentSHA256))
+			v.VerificationBasis = BasisExactVector
+		} else if sr.Payload.Derivative.ContentSHA256 == req.ContentSHA256 {
+			v.VerificationBasis = BasisExactVector
+		} else {
+			matchedAlt := false
+			for _, alt := range sr.Payload.Derivative.AlternateRepresentations {
+				if alt.ContentSHA256 == req.ContentSHA256 {
+					v.VerificationBasis = BasisAlternateRepresentation
+					v.MatchedRepresentation = alt.Method
+					matchedAlt = true
+					break
+				}
+			}
+			if !matchedAlt {
+				return fail("derivation_record", sr.Payload.RecordID, 0, "CONTENT_HASH_MISMATCH",
+					fmt.Sprintf("presented content_sha256 %s matches neither primary %s nor any declared alternate representation",
+						req.ContentSHA256, sr.Payload.Derivative.ContentSHA256))
+			}
 		}
+	} else if req.AllowChainAnchored {
+		if sr.Payload.Derivative.StoreQuantization == nil {
+			return fail("derivation_record", sr.Payload.RecordID, 0, "CHAIN_ANCHOR_NOT_DECLARED",
+				"chain-anchored verification requires derivative.store_quantization to be declared on the record")
+		}
+		if req.Locator == nil || sr.Locator == nil || *req.Locator != *sr.Locator {
+			return fail("derivation_record", sr.Payload.RecordID, 0, "LOCATOR_MISMATCH",
+				"chain-anchored verification requires a matching store locator")
+		}
+		v.VerificationBasis = BasisChainAnchored
+		v.MatchedRepresentation = sr.Payload.Derivative.StoreQuantization.Method
+		v.BasisNotice = ChainAnchoredNotice
+	} else if sr.Payload.Derivative.StoreQuantization != nil {
+		v.VerificationBasis = BasisChainAnchored
+		v.MatchedRepresentation = sr.Payload.Derivative.StoreQuantization.Method
+		v.BasisNotice = ChainAnchoredNotice
+	} else {
+		v.VerificationBasis = BasisChainAnchored
+		v.BasisNotice = ChainAnchoredNotice
 	}
 
 	visited := make(map[string]bool)

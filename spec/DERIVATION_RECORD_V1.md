@@ -54,9 +54,12 @@ To guarantee byte-identical digests across Go, Python, and third-party implement
 
 1. **JSON Canonicalization (`parameters_hash`, source leaf encoding):** RFC 8785 (JSON Canonicalization Scheme — JCS): sorted UTF-8 keys, no insignificant whitespace, standard JSON string escaping, minimal number representation.
 2. **Content Digests (`content_sha256`):** Lowercase 64-character hex SHA-256 (`sha256` of raw bytes).
-3. **Embedding Vector Serialization:** Vectors MUST be hashed as:
-   `uint32_le(dimension) || float32_le(v[0]) || float32_le(v[1]) || ... || float32_le(v[n-1])`.
-   This guarantees identical SHA-256 fingerprints across Python (`struct.pack('<I' + 'f'*n, n, *vec)`) and Go (`encoding/binary` little-endian `uint32` + `math.Float32bits`).
+3. **Embedding Vector Serialization:**
+   * **Exact float32 vectors:** `uint32_le(dimension) || float32_le(v[0]) || float32_le(v[1]) || ... || float32_le(v[n-1])`.
+   * **SQ8 quantized vectors (deterministic):** `uint32_le(dimension) || float32_le(scale) || float32_le(offset) || uint8(q[0]) || ... || uint8(q[n-1])`, where `q[i] = clamp(round((v[i] - offset) / scale), 0, 255)`.
+   * **Binary quantized vectors (deterministic):** `uint32_le(dimension) || float32_le(threshold) || packed_bits` (LSB-first per byte, `bit = 1` if `v[i] >= threshold` else `0`).
+   * **PQ quantized vectors (fixed codebook):** `uint32_le(subvectors) || codebook_sha256_raw_32_bytes || uint8(code[0]) || ... || uint8(code[m-1])`. The codebook's SHA-256 MUST also be recorded as a source in `sources[]`.
+   This guarantees identical SHA-256 fingerprints across Python and Go with zero fuzzy matching.
 4. **Domain-Separated Merkle Trees (`sources_root`, `derivative.items_root`):** RFC 6962 style:
    * Empty tree: `SHA256("")`
    * Leaf hash: `SHA256(0x00 || canonical_leaf_bytes)`
@@ -79,6 +82,8 @@ To guarantee byte-identical digests across Go, Python, and third-party implement
 | `derivative.item_count` | integer | Cond. | Required when `batch_mode == "batch"`: number of items in the batch (`>= 1`). |
 | `derivative.locator` | object | No* | `{system, store, key}`. Optional at issuance for streaming pipelines; required before admission verification. |
 | `derivative.size_bytes` | integer | Yes | Byte size (`>= 0`). |
+| `derivative.alternate_representations` | array | No | Optional declared deterministic quantized forms: `[{method, parameters, content_sha256, codebook_sha256?}]`. For `method: "pq"`, `codebook_sha256` is required and MUST appear in `sources[]`. |
+| `derivative.store_quantization` | object | No | Optional declared store-internal quantization config: `{store_system, method, parameters}`. Enables explicit `chain-anchored` read verification when the store quantizes internally in a way the wrapper cannot reproduce at admission. |
 | `sources` | array | Yes | Ordered non-empty list of source entries (or summary entries when large; full membership provable via `sources_root`). |
 | `sources[].ref_type` | enum | Yes | `docket_record`, `derivation_record`, or `external`. |
 | `sources[].ref_id` | string | Yes | Docket record ID, parent derivation record ID, or external URI/identifier. |
@@ -88,8 +93,8 @@ To guarantee byte-identical digests across Go, Python, and third-party implement
 | `sources_root` | hex64 | Yes | RFC 6962 Merkle root over JCS-encoded ordered `sources` entries. |
 | `source_count` | integer | Yes | Total number of sources (`>= 1`). |
 | `transform` | object | Yes | Describes the transformation event. |
-| `transform.class` | enum | Yes | `chunk`, `embed`, `summarize`, `extract`, `memory_write`, `dataset_assembly`, `generate`, `redact`, `translate`, `aggregate`. |
-| `transform.transformer` | object | Yes | `{service_id, service_version, model_id, model_version}`. `model_id`/`model_version` MUST be `null` for mechanical transforms (`chunk`, `dataset_assembly`, `aggregate`) and non-empty for model transforms (`embed`, `summarize`, `extract`, `generate`, `translate`). |
+| `transform.class` | enum | Yes | `chunk`, `embed`, `quantize`, `summarize`, `extract`, `memory_write`, `dataset_assembly`, `generate`, `redact`, `translate`, `aggregate`. |
+| `transform.transformer` | object | Yes | `{service_id, service_version, model_id, model_version}`. `model_id`/`model_version` MUST be `null` for mechanical transforms (`chunk`, `quantize`, `dataset_assembly`, `aggregate`) and non-empty for model transforms (`embed`, `summarize`, `extract`, `generate`, `translate`). |
 | `transform.pipeline_run_id` | string | Yes | Pipeline execution ID joining the record to pipeline logs. |
 | `transform.parameters_hash` | hex64 | Yes | SHA-256 of JCS-encoded transform parameters. |
 | `authority` | object | Yes | `{type, ref, human_id}`. `type` in `execution_grant`, `delegation`, `standing_class`, `human`. `human_id` is permanently bound. |
@@ -116,7 +121,11 @@ Default estate classification lattice (strictly ordered):
 `verify(target, mode)` performs:
 1. Resolve record by `record_id` or `(locator, content_sha256)`. If missing -> FAIL (`RECORD_NOT_FOUND`).
 2. Verify DSSE Ed25519 signature against `GET /v1/public-keys` (active + retired-verifying). If invalid -> FAIL (`INVALID_SIGNATURE`).
-3. Verify `content_sha256` matches presented bytes (or verify `merkle_proof` against `derivative.items_root` for batch items). If mismatch -> FAIL (`CONTENT_HASH_MISMATCH`).
+3. Verify `content_sha256` against the record using **exact hash matching only** (no fuzzy matching, no similarity thresholds, no silent fallback) and report the exact `verification_basis`:
+   * **`exact-vector`:** Presented `content_sha256` matches `derivative.content_sha256` byte-exact (or verifies via `merkle_proof` against `derivative.items_root`), covering both raw float32 embeddings and pipeline-quantized (`transform.class: "quantize"`) embeddings.
+   * **`alternate-representation`:** Presented `content_sha256` matches a declared entry in `derivative.alternate_representations[]` byte-exact (naming the matched method).
+   * **`chain-anchored`:** Permitted ONLY when the record declares `derivative.store_quantization`, the caller explicitly sets `allow_chain_anchored: true` with a matching `locator`, and no mismatched `content_sha256` is supplied. **This basis attests the record and its lineage, not the returned vector's bytes.**
+   * If `content_sha256` is supplied and matches neither primary nor any declared alternate -> FAIL (`CONTENT_HASH_MISMATCH`), never falling back to `chain-anchored`.
 4. Check revocation state for this `record_id`. If revoked -> FAIL (`RECORD_REVOKED`).
 5. Check `now < validity.expires_at`. If expired -> FAIL (`RECORD_EXPIRED`).
 6. Walk ancestry recursively with `visited` set and `max_depth` (default `32`):
