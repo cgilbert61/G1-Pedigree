@@ -7,7 +7,7 @@
 
 ## 1. Overall Verdict
 
-**Production-grade single-node reference implementation** covering **V1 (Data-Derivation Profile)** and **V2 Phases 0–2 (Governed-Work Profile)** with strict cryptographic enforcement, zero external Go dependencies, clean V1/V2 isolation, and passing CI + Federal DevSecOps gates.
+**Production-grade single-node reference implementation** covering **V1 (Data-Derivation Profile)** and **V2 Phases 0–2 (Governed-Work Profile)** with strict cryptographic enforcement (dual-signed: Ed25519 + ML-DSA-65 FIPS 204), one vetted pure-Go dependency (`github.com/cloudflare/circl`, tracked in the Syft SBOM), clean V1/V2 isolation, and passing CI + Federal DevSecOps gates.
 
 ---
 
@@ -15,7 +15,7 @@
 
 | Layer | Implementation | Status |
 | :--- | :--- | :--- |
-| **Go Core Binary** (`g1-pedigree-core`) | Single static binary (`CGO_ENABLED=0`, zero third-party Go dependencies), embedded Console UI (`//go:embed`), overlapping Ed25519 key rotation, RBAC (`401`/`403`), write-only SIEM secrets, Prometheus `/metrics`. | **Complete & Tested** |
+| **Go Core Binary** (`g1-pedigree-core`) | Single static binary (`CGO_ENABLED=0`, one vetted pure-Go dependency `github.com/cloudflare/circl` tracked in the Syft SBOM), embedded Console UI (`//go:embed`), overlapping dual Ed25519 + ML-DSA-65 (FIPS 204) key rotation, RBAC (`401`/`403`), write-only SIEM secrets, Prometheus `/metrics`. | **Complete & Tested** |
 | **Storage & Crash Recovery** (`WALStore` + `WORM`) | Signed, SHA-256-checksummed append-only NDJSON WAL + `fsync`, reverse index (`source -> descendants`), single-frame atomic `cascade_commit` (all-or-nothing on `SIGKILL`), and hash-chained Ed25519-signed WORM evidence log. | **Complete & Tested** (live `SIGKILL` verified) |
 | **V1 Derivation Profile** (`application/vnd.g1.derivation.v1+json`) | DSSE PAE + Ed25519, UUIDv7, RFC 8785 JCS, RFC 6962 domain-separated Merkle trees (batch default + per-chunk proofs), canonical `float32` vector hashing, computed inheritance lattice, `external` fence, fail-closed recursive verifier (`<=32` depth, `enforce`/`audit`), atomic cascades + signed Deletion Proofs, absence scanning. | **Complete — All 6 Acceptance Tests PASS** |
 | **V2 Governed-Work Profile** (`application/vnd.g1.work.v2+json`, Phases 0–2) | Namespaced Rule Registry partition (`issue`, `supersede`, `revoke`, `resolve`, `in_force`, named-human `issued_by`), media-type verifier dispatch, §3.3 fail-closed invariants (`AUTHORITY_POSTDATES_WORK`, `RULE_NOT_IN_FORCE_AT_MINT`), reverse index (`artifacts_by_rule`, `papers_for`), request-time **Papers View** (HTML fragment + plain text), verify-time `STALE` computation (zero mutation, no deletion machinery) + WORM `work_verdict_changed` logging. | **Complete — All 6 V2 Questions (Q1–Q6) PASS** |

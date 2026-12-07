@@ -20,8 +20,22 @@ from cryptography.hazmat.primitives.serialization import (
     PrivateFormat,
     PublicFormat,
 )
+from dilithium_py.ml_dsa import ML_DSA_65
 
 PAYLOAD_TYPE_DERIVATION_V1 = "application/vnd.g1.derivation.v1+json"
+ALG_ED25519 = "Ed25519"
+ALG_ML_DSA_65 = "ML-DSA-65"
+SIGNING_PROFILE_DUAL = "dual:ed25519+ml-dsa-65"
+
+SIGNATURE_BASIS_DUAL_VERIFIED = "dual-verified"
+SIGNATURE_BASIS_SINGLE_VERIFIED = "single-verified"
+SIGNATURE_BASIS_DUAL_REQUIRED = "dual-required"
+SIGNATURE_BASIS_DUAL_MISSING_MLDSA = "dual-missing-mldsa"
+SIGNATURE_BASIS_DUAL_MISSING_ED25519 = "dual-missing-ed25519"
+SIGNATURE_BASIS_DUAL_INVALID_MLDSA = "dual-invalid-mldsa"
+SIGNATURE_BASIS_DUAL_INVALID_ED25519 = "dual-invalid-ed25519"
+SIGNATURE_BASIS_SINGLE_INVALID = "single-invalid"
+SIGNATURE_BASIS_UNSUPPORTED_PROFILE = "unsupported-signing-profile"
 
 
 def uuidv7() -> str:
@@ -239,3 +253,159 @@ class LocalEd25519Signer:
 
     def export_private_bytes(self) -> bytes:
         return self._priv.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+
+
+class LocalDualSigner:
+    """Pipeline-local dual signer: Ed25519 + final FIPS 204 ML-DSA-65 (ctx = b'')."""
+
+    def __init__(
+        self,
+        signer_id: str,
+        ed25519_private_key: Ed25519PrivateKey | None = None,
+        mldsa65_seed: bytes | None = None,
+    ):
+        self.signer_id = signer_id
+        self._ed_priv = ed25519_private_key or Ed25519PrivateKey.generate()
+        self._ed_pub_raw = self._ed_priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self.key_id = f"ed25519-{sha256_hex(self._ed_pub_raw)[:12]}"
+
+        if mldsa65_seed is not None:
+            self._pq_pub_raw, self._pq_priv_raw = ML_DSA_65.key_derive(mldsa65_seed)
+        else:
+            self._pq_pub_raw, self._pq_priv_raw = ML_DSA_65.keygen()
+        self.mldsa_key_id = f"mldsa65-{sha256_hex(self._pq_pub_raw)[:12]}"
+
+    @property
+    def public_key_b64(self) -> str:
+        return base64.b64encode(self._ed_pub_raw).decode("ascii")
+
+    @property
+    def mldsa_public_key_b64(self) -> str:
+        return base64.b64encode(self._pq_pub_raw).decode("ascii")
+
+    def public_key_records(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "key_id": self.key_id,
+                "signer_id": self.signer_id,
+                "algorithm": ALG_ED25519,
+                "public_key": self.public_key_b64,
+                "status": "active",
+            },
+            {
+                "key_id": self.mldsa_key_id,
+                "signer_id": self.signer_id,
+                "algorithm": ALG_ML_DSA_65,
+                "public_key": self.mldsa_public_key_b64,
+                "status": "active",
+            },
+        ]
+
+    def sign_dsse(
+        self,
+        payload: dict[str, Any],
+        payload_type: str = PAYLOAD_TYPE_DERIVATION_V1,
+        *,
+        deterministic_mldsa: bool = False,
+    ) -> dict[str, Any]:
+        stamped = dict(payload)
+        stamped["signing_profile"] = SIGNING_PROFILE_DUAL
+        payload_bytes = canonical_json(stamped)
+        pae = dsse_pae(payload_type, payload_bytes)
+        ed_sig = self._ed_priv.sign(pae)
+        pq_sig = ML_DSA_65.sign(self._pq_priv_raw, pae, ctx=b"", deterministic=deterministic_mldsa)
+        return {
+            "payloadType": payload_type,
+            "payload": base64.b64encode(payload_bytes).decode("ascii"),
+            "signatures": [
+                {
+                    "keyid": self.key_id,
+                    "alg": ALG_ED25519,
+                    "sig": base64.b64encode(ed_sig).decode("ascii"),
+                },
+                {
+                    "keyid": self.mldsa_key_id,
+                    "alg": ALG_ML_DSA_65,
+                    "sig": base64.b64encode(pq_sig).decode("ascii"),
+                },
+            ],
+        }
+
+
+def verify_dsse_with_policy(
+    envelope: dict[str, Any],
+    public_keys: dict[str, dict[str, Any]],
+    *,
+    require_dual: bool = False,
+) -> tuple[bool, str]:
+    """Verify a DSSE envelope against a key map {key_id: {algorithm, public_key}}.
+
+    Returns (valid, signature_basis).
+    """
+    sigs = envelope.get("signatures") or []
+    if not sigs:
+        return False, SIGNATURE_BASIS_SINGLE_INVALID
+    try:
+        payload_bytes = base64.b64decode(envelope["payload"])
+        payload_obj = json.loads(payload_bytes.decode("utf-8"))
+    except Exception:
+        return False, SIGNATURE_BASIS_SINGLE_INVALID
+
+    profile = payload_obj.get("signing_profile", "") if isinstance(payload_obj, dict) else ""
+    pae = dsse_pae(envelope["payloadType"], payload_bytes)
+
+    def _alg_of(sig_entry: dict[str, Any]) -> str:
+        if sig_entry.get("alg"):
+            return str(sig_entry["alg"])
+        rec = public_keys.get(sig_entry.get("keyid", ""))
+        if rec and rec.get("algorithm"):
+            return str(rec["algorithm"])
+        return ALG_ED25519
+
+    def _verify_one(sig_entry: dict[str, Any], expected_alg: str) -> bool:
+        rec = public_keys.get(sig_entry.get("keyid", ""))
+        if not rec:
+            return False
+        rec_alg = rec.get("algorithm") or ALG_ED25519
+        if rec_alg != expected_alg:
+            return False
+        try:
+            pub_raw = base64.b64decode(rec["public_key"])
+            sig_raw = base64.b64decode(sig_entry["sig"])
+        except Exception:
+            return False
+        if expected_alg == ALG_ED25519:
+            try:
+                Ed25519PublicKey.from_public_bytes(pub_raw).verify(sig_raw, pae)
+                return True
+            except Exception:
+                return False
+        if expected_alg == ALG_ML_DSA_65:
+            try:
+                return bool(ML_DSA_65.verify(pub_raw, pae, sig_raw, ctx=b""))
+            except Exception:
+                return False
+        return False
+
+    if not profile:
+        ed_ok = any(_verify_one(s, ALG_ED25519) for s in sigs if _alg_of(s) == ALG_ED25519)
+        if not ed_ok:
+            return False, SIGNATURE_BASIS_SINGLE_INVALID
+        if require_dual:
+            return False, SIGNATURE_BASIS_DUAL_REQUIRED
+        return True, SIGNATURE_BASIS_SINGLE_VERIFIED
+
+    if profile == SIGNING_PROFILE_DUAL:
+        ed_sigs = [s for s in sigs if _alg_of(s) == ALG_ED25519]
+        pq_sigs = [s for s in sigs if _alg_of(s) == ALG_ML_DSA_65]
+        if not ed_sigs:
+            return False, SIGNATURE_BASIS_DUAL_MISSING_ED25519
+        if not pq_sigs:
+            return False, SIGNATURE_BASIS_DUAL_MISSING_MLDSA
+        if not any(_verify_one(s, ALG_ED25519) for s in ed_sigs):
+            return False, SIGNATURE_BASIS_DUAL_INVALID_ED25519
+        if not any(_verify_one(s, ALG_ML_DSA_65) for s in pq_sigs):
+            return False, SIGNATURE_BASIS_DUAL_INVALID_MLDSA
+        return True, SIGNATURE_BASIS_DUAL_VERIFIED
+
+    return False, SIGNATURE_BASIS_UNSUPPORTED_PROFILE

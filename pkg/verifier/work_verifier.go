@@ -41,6 +41,7 @@ type WorkVerifyRequest struct {
 	RecordID            string     `json:"record_id,omitempty"`
 	ArtifactFingerprint string     `json:"artifact_fingerprint,omitempty"`
 	EnforcementMode     string     `json:"enforcement_mode,omitempty"` // "enforce" (default) or "audit"
+	RequireDual         bool       `json:"require_dual,omitempty"`
 	Now                 *time.Time `json:"-"`
 }
 
@@ -50,6 +51,7 @@ type WorkVerdict struct {
 	Valid           bool            `json:"valid"`
 	Allowed         bool            `json:"allowed"`
 	EnforcementMode string          `json:"enforcement_mode"`
+	SignatureBasis  string          `json:"signature_basis,omitempty"` // dual-verified, single-verified, or failure code
 	RecordID        string          `json:"record_id,omitempty"`
 	Fingerprint     string          `json:"artifact_fingerprint,omitempty"`
 	Profile         string          `json:"profile"`
@@ -141,7 +143,7 @@ func (e *Engine) VerifyWork(req WorkVerifyRequest) WorkVerdict {
 		}
 	}
 
-	v := e.VerifyWorkEnvelope(sw.Envelope, now)
+	v := e.VerifyWorkEnvelopeWithPolicy(sw.Envelope, now, req.RequireDual)
 	v.EnforcementMode = mode
 	if req.ArtifactFingerprint != "" && sw.Payload.Artifact.Fingerprint != req.ArtifactFingerprint {
 		v.Status = WorkCodeArtifactHashMismatch
@@ -163,6 +165,11 @@ func (e *Engine) VerifyWork(req WorkVerifyRequest) WorkVerdict {
 
 // VerifyWorkEnvelope validates a V2 governed-work DSSE envelope against §3.3 invariants & §7 staleness.
 func (e *Engine) VerifyWorkEnvelope(env crypto.DSSEEnvelope, now time.Time) WorkVerdict {
+	return e.VerifyWorkEnvelopeWithPolicy(env, now, false)
+}
+
+// VerifyWorkEnvelopeWithPolicy validates a V2 governed-work DSSE envelope with optional requireDual enforcement.
+func (e *Engine) VerifyWorkEnvelopeWithPolicy(env crypto.DSSEEnvelope, now time.Time, requireDual bool) WorkVerdict {
 	v := WorkVerdict{
 		Profile:         work.ProfileGovernedWork,
 		EnforcementMode: "enforce",
@@ -182,9 +189,12 @@ func (e *Engine) VerifyWorkEnvelope(env crypto.DSSEEnvelope, now time.Time) Work
 		return v
 	}
 
-	if _, err := e.kr.VerifyDSSE(env); err != nil {
+	sigRes, err := e.kr.VerifyDSSEWithPolicy(env, requireDual)
+	if err != nil {
+		v.SignatureBasis = sigRes.SignatureBasis
 		return fail(WorkCodeInvalidSignature, "work_record", "", 0, err.Error())
 	}
+	v.SignatureBasis = sigRes.SignatureBasis
 	payload, err := work.ParseWorkEnvelope(env)
 	if err != nil {
 		return fail(WorkCodeInvalidPayload, "work_record", "", 0, err.Error())
@@ -216,10 +226,13 @@ func (e *Engine) VerifyWorkEnvelope(env crypto.DSSEEnvelope, now time.Time) Work
 				return fail(WorkCodeRuleNotFound, "rule", fmt.Sprintf("%s@v%d", ar.RuleID, ar.RuleVersion), 1,
 					"cited rule version not found in rule registry")
 			}
-			if _, err := e.kr.VerifyDSSE(sr.Envelope); err != nil {
+			ruleSigRes, err := e.kr.VerifyDSSEWithPolicy(sr.Envelope, requireDual)
+			if err != nil {
+				v.SignatureBasis = ruleSigRes.SignatureBasis
 				return fail(WorkCodeRuleInvalidSignature, "rule", fmt.Sprintf("%s@v%d", ar.RuleID, ar.RuleVersion), 1,
 					"rule record DSSE signature invalid: "+err.Error())
 			}
+			v.SignatureBasis = combineSignatureBasis(v.SignatureBasis, ruleSigRes.SignatureBasis)
 			// §3.3 Invariant 1: hash and version match
 			if sr.RuleHash != ar.RuleHash || sr.RuleHash != src.SourceHash {
 				return fail(WorkCodeRuleHashMismatch, "rule", fmt.Sprintf("%s@v%d", ar.RuleID, ar.RuleVersion), 1,

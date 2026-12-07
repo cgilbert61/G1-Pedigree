@@ -181,6 +181,7 @@ type Signer struct {
 type DerivationPayload struct {
 	RecordID       string         `json:"record_id"`
 	RecordVersion  int            `json:"record_version"`
+	SigningProfile string         `json:"signing_profile,omitempty"`
 	Derivative     Derivative     `json:"derivative"`
 	Sources        []SourceRef    `json:"sources"`
 	SourcesRoot    string         `json:"sources_root"`
@@ -208,6 +209,7 @@ type StoredRecord struct {
 // DocketRecord represents a signed Docket classification attestation for data at rest.
 type DocketRecord struct {
 	DocketID       string    `json:"docket_id"`
+	SigningProfile string    `json:"signing_profile,omitempty"`
 	ContentSHA256  string    `json:"content_sha256"`
 	Classification string    `json:"classification"`
 	HandlingTerms  []string  `json:"handling_terms"`

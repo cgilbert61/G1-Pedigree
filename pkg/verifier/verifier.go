@@ -30,6 +30,7 @@ type VerifyRequest struct {
 	CallSite           string                   `json:"call_site,omitempty"`        // "admission" or "use"
 	RejectExternal     bool                     `json:"reject_external,omitempty"`
 	RequireLocator     bool                     `json:"require_locator,omitempty"`
+	RequireDual        bool                     `json:"require_dual,omitempty"`
 	Now                *time.Time               `json:"-"`
 }
 
@@ -49,6 +50,7 @@ type Verdict struct {
 	EnforcementMode       string      `json:"enforcement_mode"`
 	CallSite              string      `json:"call_site"`
 	VerificationBasis     string      `json:"verification_basis,omitempty"` // exact-vector, alternate-representation, chain-anchored
+	SignatureBasis        string      `json:"signature_basis,omitempty"`    // dual-verified, single-verified, or failure code
 	MatchedRepresentation string      `json:"matched_representation,omitempty"`
 	BasisNotice           string      `json:"basis_notice,omitempty"`
 	RecordID              string      `json:"record_id,omitempty"`
@@ -216,11 +218,13 @@ func (e *Engine) Verify(req VerifyRequest) Verdict {
 	maxDepthSeen := 0
 	linksChecked := 0
 	hasExternal := false
+	sigBasis := ""
 
-	if fl := e.walkDerivation(sr, 0, now, visited, &maxDepthSeen, &linksChecked, &hasExternal, req.RejectExternal); fl != nil {
+	if fl := e.walkDerivation(sr, 0, now, visited, &maxDepthSeen, &linksChecked, &hasExternal, req.RejectExternal, req.RequireDual, &sigBasis); fl != nil {
 		v.ChainDepth = maxDepthSeen
 		v.LinksChecked = linksChecked
 		v.HasExternal = hasExternal
+		v.SignatureBasis = sigBasis
 		if hasExternal {
 			v.ProvenanceBasis = "declared"
 		}
@@ -232,10 +236,24 @@ func (e *Engine) Verify(req VerifyRequest) Verdict {
 	v.ChainDepth = maxDepthSeen
 	v.LinksChecked = linksChecked
 	v.HasExternal = hasExternal
+	v.SignatureBasis = sigBasis
 	if hasExternal {
 		v.ProvenanceBasis = "declared"
 	}
 	return v
+}
+
+func combineSignatureBasis(current, next string) string {
+	if current == "" {
+		return next
+	}
+	if current == crypto.SignatureBasisDualVerified && next == crypto.SignatureBasisDualVerified {
+		return crypto.SignatureBasisDualVerified
+	}
+	if next == crypto.SignatureBasisSingleVerified || current == crypto.SignatureBasisSingleVerified {
+		return crypto.SignatureBasisSingleVerified
+	}
+	return next
 }
 
 func (e *Engine) walkDerivation(
@@ -247,6 +265,8 @@ func (e *Engine) walkDerivation(
 	linksChecked *int,
 	hasExternal *bool,
 	rejectExternal bool,
+	requireDual bool,
+	sigBasis *string,
 ) *FailedLink {
 	if depth > e.maxDepth {
 		return &FailedLink{
@@ -273,8 +293,10 @@ func (e *Engine) walkDerivation(
 	defer delete(visited, sr.Payload.RecordID)
 	*linksChecked++
 
-	// 1. Verify DSSE Ed25519 signature
-	if _, err := e.kr.VerifyDSSE(sr.Envelope); err != nil {
+	// 1. Verify DSSE signature(s) according to signing_profile and requireDual policy
+	sigRes, err := e.kr.VerifyDSSEWithPolicy(sr.Envelope, requireDual)
+	if err != nil {
+		*sigBasis = sigRes.SignatureBasis
 		return &FailedLink{
 			RefType: "derivation_record",
 			RefID:   sr.Payload.RecordID,
@@ -283,6 +305,7 @@ func (e *Engine) walkDerivation(
 			Detail:  err.Error(),
 		}
 	}
+	*sigBasis = combineSignatureBasis(*sigBasis, sigRes.SignatureBasis)
 
 	// 2. Check revocation
 	if sr.Revoked {
@@ -340,7 +363,7 @@ func (e *Engine) walkDerivation(
 					Detail:  err.Error(),
 				}
 			}
-			if fl := e.walkDerivation(parent, depth+1, now, visited, maxDepthSeen, linksChecked, hasExternal, rejectExternal); fl != nil {
+			if fl := e.walkDerivation(parent, depth+1, now, visited, maxDepthSeen, linksChecked, hasExternal, rejectExternal, requireDual, sigBasis); fl != nil {
 				return fl
 			}
 
@@ -360,7 +383,9 @@ func (e *Engine) walkDerivation(
 				}
 			}
 			if env != nil {
-				if _, err := e.kr.VerifyDSSE(*env); err != nil {
+				docSigRes, err := e.kr.VerifyDSSEWithPolicy(*env, requireDual)
+				if err != nil {
+					*sigBasis = docSigRes.SignatureBasis
 					return &FailedLink{
 						RefType: "docket_record",
 						RefID:   src.RefID,
@@ -369,6 +394,7 @@ func (e *Engine) walkDerivation(
 						Detail:  err.Error(),
 					}
 				}
+				*sigBasis = combineSignatureBasis(*sigBasis, docSigRes.SignatureBasis)
 			}
 			if doc.Revoked {
 				return &FailedLink{

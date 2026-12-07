@@ -8,9 +8,9 @@
 
 [![CI](https://img.shields.io/badge/CI-Go%20%2B%20Python%20Matrix-brightgreen.svg)](.github/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8.svg)](go.mod)
+[![Go](https://img.shields.io/badge/Go-1.25%2B-00ADD8.svg)](go.mod)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg)](pyproject.toml)
-[![Spec](https://img.shields.io/badge/Spec-DSSE%20Ed25519%20v1-green.svg)](spec/DERIVATION_RECORD_V1.md)
+[![Spec](https://img.shields.io/badge/Spec-DSSE%20Ed25519%20%2B%20ML--DSA--65-green.svg)](docs/dual_signing_contract.md)
 [![Storage](https://img.shields.io/badge/WAL-Atomic%20Signed%20NDJSON-orange.svg)](internal/store/store.go)
 [![WORM](https://img.shields.io/badge/Evidence-Hash--Chained%20WORM-purple.svg)](internal/worm/worm.go)
 [![Security](https://img.shields.io/badge/Security-Fail--Closed%20RBAC-red.svg)](SECURITY.md)
@@ -21,11 +21,11 @@
 G1 Docket papers data at rest (what data is). **G1 Pedigree** papers what data *becomes*: every chunk, embedding, summary, extraction, memory entry, dataset, and agent output carries a signed, expiring DSSE (`application/vnd.g1.derivation.v1+json`, Ed25519) derivation record naming its sources, transform, authority, and inherited expiry.
 
 ### Core Subsystems
-1. **Go Core (`g1-pedigree-core`)**: Single static binary with zero sidecars, overlapping Ed25519 key rotation, signed append-only NDJSON WAL with single-frame atomic cascade commits, reverse index (`source -> descendants`), and Prometheus `/metrics`.
-2. **Verifier Engine (`pkg/verifier` & `POST /v1/verify`)**: Fail-closed recursive ancestry walk (max depth 32, cycle detection, signature/expiry/revocation/inheritance checks) at both **admission** and **point-of-use**, with distinct `enforce` and `audit` modes. Every vector-read verdict explicitly names its **verification basis** (zero fuzzy matching, zero silent fallback): **`exact-vector`** (byte-exact primary or pipeline-quantized fingerprint), **`alternate-representation`** (byte-exact match against a declared SQ8/PQ/binary alternate), or **`chain-anchored`** (for store-internal quantization where the wrapper cannot reproduce stored bytes — *attests the record and its lineage, not the returned vector's bytes*).
-3. **Cascade & Deletion Proof Service (`POST /v1/revoke`)**: Enumerates every descendant from the reverse index, commits an atomic WAL revocation, writes a signed WORM event, and issues a signed `application/vnd.g1.deletion-proof.v1+json` enumerating every store locator.
-4. **WORM Evidence Log & Embedded Console UI**: Hash-chained, Ed25519-signed append-only evidence log with NDJSON export, write-only SIEM webhook sinks, and an embedded Dark/Light web console.
-5. **Python Signer/Verifier SDK & CLI (`g1-pedigree`)**: Lightweight pipeline SDK with batch-default indexing (LangChain/LlamaIndex), admission & read-time wrappers for `pgvector`, `Qdrant`, Weaviate, Milvus, Chroma, Pinecone, and agent memory (LangGraph/Mem0).
+1. **Go Core (`g1-pedigree-core`)**: Single static binary (`CGO_ENABLED=0`, `FROM scratch`, one vetted pure-Go dependency `github.com/cloudflare/circl` for FIPS 204 ML-DSA-65 tracked in the Syft SBOM) with zero sidecars, overlapping dual Ed25519 + ML-DSA-65 key rotation, signed append-only NDJSON WAL with single-frame atomic cascade commits, reverse index (`source -> descendants`), and Prometheus `/metrics`.
+2. **Verifier Engine (`pkg/verifier` & `POST /v1/verify`)**: Fail-closed recursive ancestry walk (max depth 32, cycle detection, signature/expiry/revocation/inheritance checks) at both **admission** and **point-of-use**, with distinct `enforce` and `audit` modes and optional `require_dual` policy. Every verdict independently reports both its **`signature_basis`** (`dual-verified`, `single-verified`, or failure code) and its **`verification_basis`** (`exact-vector`, `alternate-representation`, or `chain-anchored`).
+3. **Cascade & Deletion Proof Service (`POST /v1/revoke`)**: Enumerates every descendant from the reverse index, commits an atomic WAL revocation, writes a dual-signed WORM event, and issues a dual-signed `application/vnd.g1.deletion-proof.v1+json` enumerating every store locator.
+4. **WORM Evidence Log & Embedded Console UI**: Hash-chained, dual-signed (Ed25519 + ML-DSA-65) append-only evidence log verifying across mixed legacy and dual-signed sequences, with NDJSON export, write-only SIEM webhook sinks, and an embedded Dark/Light web console.
+5. **Python Signer/Verifier SDK & CLI (`g1-pedigree`)**: Lightweight pipeline SDK (dual-signed: Ed25519 + ML-DSA-65 FIPS 204 via `dilithium-py`) with batch-default indexing (LangChain/LlamaIndex), admission & read-time wrappers for `pgvector`, `Qdrant`, Weaviate, Milvus, Chroma, Pinecone, and agent memory (LangGraph/Mem0). See [docs/dual_signing_contract.md](docs/dual_signing_contract.md).
 
 ---
 

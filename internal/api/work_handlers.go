@@ -68,6 +68,7 @@ func (s *Server) handleIssueRule(w http.ResponseWriter, r *http.Request, p Princ
 	rule := work.RuleRecord{
 		RuleID:         strings.TrimSpace(req.RuleID),
 		Version:        1,
+		SigningProfile: crypto.SigningProfileDual,
 		Statement:      req.Statement,
 		IssuedBy:       req.IssuedBy,
 		IssuedAt:       issuedAt,
@@ -86,8 +87,11 @@ func (s *Server) handleIssueRule(w http.ResponseWriter, r *http.Request, p Princ
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	_, keyID, priv := s.kr.ActiveSigningKey()
-	env := crypto.SignDSSE(work.PayloadTypeRuleV2, raw, keyID, priv)
+	env, err := s.kr.SignDSSEDual(work.PayloadTypeRuleV2, raw)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	sr, err := s.store.PutRule(env, rule)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -149,6 +153,7 @@ func (s *Server) handleSupersedeRule(w http.ResponseWriter, r *http.Request, p P
 	newRule := work.RuleRecord{
 		RuleID:         ruleID,
 		Version:        newVer,
+		SigningProfile: crypto.SigningProfileDual,
 		Statement:      req.Statement,
 		IssuedBy:       req.IssuedBy,
 		IssuedAt:       now,
@@ -163,13 +168,16 @@ func (s *Server) handleSupersedeRule(w http.ResponseWriter, r *http.Request, p P
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	_, keyID, priv := s.kr.ActiveSigningKey()
 	newRaw, err := crypto.CanonicalJSON(newRule)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	newEnv := crypto.SignDSSE(work.PayloadTypeRuleV2, newRaw, keyID, priv)
+	newEnv, err := s.kr.SignDSSEDual(work.PayloadTypeRuleV2, newRaw)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	created, err := s.store.PutRule(newEnv, newRule)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -181,17 +189,22 @@ func (s *Server) handleSupersedeRule(w http.ResponseWriter, r *http.Request, p P
 		reason = fmt.Sprintf("superseded by %s@v%d", ruleID, newVer)
 	}
 	tr := work.RuleStatusTransition{
-		TransitionID: crypto.UUIDv7(),
-		RuleID:       ruleID,
-		Version:      prevVer,
-		NewStatus:    "superseded",
-		SupersededBy: &work.RuleVersionRef{RuleID: ruleID, Version: newVer},
-		Reason:       reason,
-		IssuedBy:     req.IssuedBy,
-		IssuedAt:     now,
+		TransitionID:   crypto.UUIDv7(),
+		RuleID:         ruleID,
+		Version:        prevVer,
+		SigningProfile: crypto.SigningProfileDual,
+		NewStatus:      "superseded",
+		SupersededBy:   &work.RuleVersionRef{RuleID: ruleID, Version: newVer},
+		Reason:         reason,
+		IssuedBy:       req.IssuedBy,
+		IssuedAt:       now,
 	}
 	trRaw, _ := crypto.CanonicalJSON(tr)
-	trEnv := crypto.SignDSSE(work.PayloadTypeRuleStatusV2, trRaw, keyID, priv)
+	trEnv, err := s.kr.SignDSSEDual(work.PayloadTypeRuleStatusV2, trRaw)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	prevUpdated, err := s.store.ApplyRuleStatus(trEnv, tr)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -240,17 +253,21 @@ func (s *Server) handleRevokeRule(w http.ResponseWriter, r *http.Request, p Prin
 		return
 	}
 	tr := work.RuleStatusTransition{
-		TransitionID: crypto.UUIDv7(),
-		RuleID:       ruleID,
-		Version:      ver,
-		NewStatus:    "revoked",
-		Reason:       req.Reason,
-		IssuedBy:     req.IssuedBy,
-		IssuedAt:     time.Now().UTC(),
+		TransitionID:   crypto.UUIDv7(),
+		RuleID:         ruleID,
+		Version:        ver,
+		SigningProfile: crypto.SigningProfileDual,
+		NewStatus:      "revoked",
+		Reason:         req.Reason,
+		IssuedBy:       req.IssuedBy,
+		IssuedAt:       time.Now().UTC(),
 	}
-	_, keyID, priv := s.kr.ActiveSigningKey()
 	trRaw, _ := crypto.CanonicalJSON(tr)
-	trEnv := crypto.SignDSSE(work.PayloadTypeRuleStatusV2, trRaw, keyID, priv)
+	trEnv, err := s.kr.SignDSSEDual(work.PayloadTypeRuleStatusV2, trRaw)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	updated, err := s.store.ApplyRuleStatus(trEnv, tr)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -441,9 +458,10 @@ func (s *Server) handleSignWork(w http.ResponseWriter, r *http.Request, p Princi
 	}
 
 	payload := work.WorkPayload{
-		RecordID:      crypto.UUIDv7(),
-		Profile:       work.ProfileGovernedWork,
-		Artifact:      req.Artifact,
+		RecordID:       crypto.UUIDv7(),
+		Profile:        work.ProfileGovernedWork,
+		SigningProfile: crypto.SigningProfileDual,
+		Artifact:       req.Artifact,
 		Sources:       sources,
 		SourceRoot:    work.ComputeSourceRoot(sources),
 		Operation:     req.Operation,
@@ -468,8 +486,11 @@ func (s *Server) handleSignWork(w http.ResponseWriter, r *http.Request, p Princi
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	_, keyID, priv := s.kr.ActiveSigningKey()
-	env := crypto.SignDSSE(work.PayloadTypeWorkV2, raw, keyID, priv)
+	env, err := s.kr.SignDSSEDual(work.PayloadTypeWorkV2, raw)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 
 	// Enforce all §3.3 invariants fail-closed before persisting (catches backdating / AUTHORITY_POSTDATES_WORK!)
 	verdict := s.verifier.VerifyWorkEnvelope(env, time.Now().UTC())
@@ -558,6 +579,9 @@ func (s *Server) handleVerifyWork(w http.ResponseWriter, r *http.Request, p Prin
 	}
 	if req.EnforcementMode == "" {
 		req.EnforcementMode = s.cfg.DefaultVerifyMode
+	}
+	if s.cfg.RequireDual {
+		req.RequireDual = true
 	}
 	verdict := s.verifier.VerifyWork(req)
 

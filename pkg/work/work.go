@@ -90,6 +90,7 @@ type RuleVersionRef struct {
 type RuleRecord struct {
 	RuleID         string          `json:"rule_id"`
 	Version        int             `json:"version"`
+	SigningProfile string          `json:"signing_profile,omitempty"`
 	Statement      string          `json:"statement"`
 	IssuedBy       HumanIssuer     `json:"issued_by"`
 	IssuedAt       time.Time       `json:"issued_at"`
@@ -152,14 +153,15 @@ func (r RuleRecord) Validate() error {
 
 // RuleStatusTransition is a signed immutable record appended to the registry log on supersede/revoke (§4.1).
 type RuleStatusTransition struct {
-	TransitionID string          `json:"transition_id"`
-	RuleID       string          `json:"rule_id"`
-	Version      int             `json:"version"`
-	NewStatus    string          `json:"new_status"` // "superseded" or "revoked"
-	SupersededBy *RuleVersionRef `json:"superseded_by,omitempty"`
-	Reason       string          `json:"reason"`
-	IssuedBy     HumanIssuer     `json:"issued_by"`
-	IssuedAt     time.Time       `json:"issued_at"`
+	TransitionID   string          `json:"transition_id"`
+	RuleID         string          `json:"rule_id"`
+	Version        int             `json:"version"`
+	SigningProfile string          `json:"signing_profile,omitempty"`
+	NewStatus      string          `json:"new_status"` // "superseded" or "revoked"
+	SupersededBy   *RuleVersionRef `json:"superseded_by,omitempty"`
+	Reason         string          `json:"reason"`
+	IssuedBy       HumanIssuer     `json:"issued_by"`
+	IssuedAt       time.Time       `json:"issued_at"`
 }
 
 // StoredRule wraps a signed rule record with its live computed status and latest transition.
@@ -227,6 +229,7 @@ type RuleEffect struct {
 type WorkPayload struct {
 	RecordID       string                `json:"record_id"`
 	Profile        string                `json:"profile"`
+	SigningProfile string                `json:"signing_profile,omitempty"`
 	Artifact       ArtifactRef           `json:"artifact"`
 	Sources        []WorkSource          `json:"sources"`
 	SourceRoot     string                `json:"source_root"`

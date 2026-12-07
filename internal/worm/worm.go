@@ -19,17 +19,67 @@ import (
 
 const GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000"
 
-// Entry is a single hash-chained, Ed25519-signed WORM evidence record.
+// Entry is a single hash-chained, dual-signed (Ed25519 + ML-DSA-65) or legacy Ed25519 WORM evidence record.
 type Entry struct {
-	Seq       uint64         `json:"seq"`
-	EntryID   string         `json:"entry_id"`
-	Timestamp time.Time      `json:"timestamp"`
-	EventType string         `json:"event_type"`
-	PrevHash  string         `json:"prev_hash"`
-	EntryHash string         `json:"entry_hash"`
-	KeyID     string         `json:"key_id"`
-	Signature string         `json:"signature"`
-	Payload   map[string]any `json:"payload"`
+	Seq            uint64         `json:"seq"`
+	EntryID        string         `json:"entry_id"`
+	Timestamp      time.Time      `json:"timestamp"`
+	EventType      string         `json:"event_type"`
+	PrevHash       string         `json:"prev_hash"`
+	EntryHash      string         `json:"entry_hash"`
+	SigningProfile string         `json:"signing_profile,omitempty"`
+	KeyID          string         `json:"key_id"`
+	Signature      string         `json:"signature"`
+	MLDSAKeyID     string         `json:"mldsa_key_id,omitempty"`
+	MLDSASignature string         `json:"mldsa_signature,omitempty"`
+	Payload        map[string]any `json:"payload"`
+}
+
+// VerifyEntrySignature verifies a single WORM entry according to its signed signing_profile
+// (committed inside Payload -> EntryHash) and requireDual policy, returning signature_basis.
+func VerifyEntrySignature(kr *crypto.KeyRing, e Entry, requireDual bool) (string, error) {
+	profile := ""
+	if e.Payload != nil {
+		if p, ok := e.Payload["signing_profile"].(string); ok {
+			profile = p
+		}
+	}
+	if profile == "" && e.SigningProfile != "" {
+		profile = e.SigningProfile
+	}
+	if kr == nil {
+		if profile == crypto.SigningProfileDual {
+			return crypto.SignatureBasisDualVerified, nil
+		}
+		return crypto.SignatureBasisSingleVerified, nil
+	}
+	msg := []byte(e.EntryHash)
+	switch profile {
+	case "":
+		if !kr.VerifyBytes(e.KeyID, msg, e.Signature) {
+			return crypto.SignatureBasisSingleInvalid, fmt.Errorf("worm Ed25519 signature invalid at seq %d", e.Seq)
+		}
+		if requireDual {
+			return crypto.SignatureBasisDualRequired, fmt.Errorf("worm seq %d is legacy single-signed; policy requires dual", e.Seq)
+		}
+		return crypto.SignatureBasisSingleVerified, nil
+	case crypto.SigningProfileDual:
+		if e.KeyID == "" || e.Signature == "" {
+			return crypto.SignatureBasisDualMissingEd25519, fmt.Errorf("worm seq %d claims dual but missing Ed25519 signature", e.Seq)
+		}
+		if e.MLDSAKeyID == "" || e.MLDSASignature == "" {
+			return crypto.SignatureBasisDualMissingMLDSA, fmt.Errorf("worm seq %d claims dual but missing ML-DSA-65 signature", e.Seq)
+		}
+		if !kr.VerifyBytes(e.KeyID, msg, e.Signature) {
+			return crypto.SignatureBasisDualInvalidEd25519, fmt.Errorf("worm Ed25519 signature invalid at seq %d", e.Seq)
+		}
+		if !kr.VerifyBytes(e.MLDSAKeyID, msg, e.MLDSASignature) {
+			return crypto.SignatureBasisDualInvalidMLDSA, fmt.Errorf("worm ML-DSA-65 signature invalid at seq %d", e.Seq)
+		}
+		return crypto.SignatureBasisDualVerified, nil
+	default:
+		return crypto.SignatureBasisUnsupportedProfile, fmt.Errorf("worm seq %d has unsupported signing_profile %q", e.Seq, profile)
+	}
 }
 
 // Log is an append-only, hash-chained, Ed25519-signed WORM evidence log.
@@ -109,8 +159,8 @@ func (l *Log) loadAndVerify() error {
 		if err != nil || expectedHash != e.EntryHash {
 			return fmt.Errorf("worm entry_hash mismatch at seq %d", e.Seq)
 		}
-		if l.kr != nil && !l.kr.VerifyBytes(e.KeyID, []byte(e.EntryHash), e.Signature) {
-			return fmt.Errorf("worm signature invalid at seq %d", e.Seq)
+		if _, err := VerifyEntrySignature(l.kr, e, false); err != nil {
+			return err
 		}
 		l.entries = append(l.entries, e)
 		l.seq = e.Seq
@@ -124,32 +174,41 @@ func (l *Log) loadAndVerify() error {
 	return nil
 }
 
-// Append writes a new hash-chained, Ed25519-signed entry and fsyncs to disk.
+// Append writes a new hash-chained, dual-signed (Ed25519 + ML-DSA-65) entry and fsyncs to disk.
 func (l *Log) Append(eventType string, payload map[string]any) (Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if payload == nil {
-		payload = map[string]any{}
+	copied := make(map[string]any, len(payload)+1)
+	for k, v := range payload {
+		copied[k] = v
 	}
+	copied["signing_profile"] = crypto.SigningProfileDual
+
 	l.seq++
 	now := time.Now().UTC()
 	entryID := crypto.UUIDv7()
-	entryHash, err := computeEntryHash(l.seq, entryID, now, eventType, l.lastHash, payload)
+	entryHash, err := computeEntryHash(l.seq, entryID, now, eventType, l.lastHash, copied)
 	if err != nil {
 		return Entry{}, err
 	}
-	kid, sig := l.kr.SignBytes([]byte(entryHash))
+	edKID, edSig, pqKID, pqSig, err := l.kr.SignBytesDual([]byte(entryHash))
+	if err != nil {
+		return Entry{}, fmt.Errorf("dual-sign worm entry: %w", err)
+	}
 	entry := Entry{
-		Seq:       l.seq,
-		EntryID:   entryID,
-		Timestamp: now,
-		EventType: eventType,
-		PrevHash:  l.lastHash,
-		EntryHash: entryHash,
-		KeyID:     kid,
-		Signature: sig,
-		Payload:   payload,
+		Seq:            l.seq,
+		EntryID:        entryID,
+		Timestamp:      now,
+		EventType:      eventType,
+		PrevHash:       l.lastHash,
+		EntryHash:      entryHash,
+		SigningProfile: crypto.SigningProfileDual,
+		KeyID:          edKID,
+		Signature:      edSig,
+		MLDSAKeyID:     pqKID,
+		MLDSASignature: pqSig,
+		Payload:        copied,
 	}
 	line, err := json.Marshal(entry)
 	if err != nil {
@@ -199,25 +258,34 @@ func (l *Log) dispatchToSinks(entry Entry, sinks []store.SIEMSinkConfig) {
 	}
 }
 
-// VerifyChain validates the entire in-memory WORM chain from genesis.
+// VerifyChain validates the entire in-memory WORM chain from genesis across mixed legacy + dual entries.
 func (l *Log) VerifyChain() (int, error) {
+	n, _, err := l.VerifyChainWithPolicy(false)
+	return n, err
+}
+
+// VerifyChainWithPolicy validates the entire WORM chain from genesis and returns each entry's signature_basis.
+func (l *Log) VerifyChainWithPolicy(requireDual bool) (int, []string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	prev := GenesisHash
+	bases := make([]string, 0, len(l.entries))
 	for _, e := range l.entries {
 		if e.PrevHash != prev {
-			return 0, fmt.Errorf("chain link mismatch at seq %d", e.Seq)
+			return 0, bases, fmt.Errorf("chain link mismatch at seq %d", e.Seq)
 		}
 		h, err := computeEntryHash(e.Seq, e.EntryID, e.Timestamp, e.EventType, e.PrevHash, e.Payload)
 		if err != nil || h != e.EntryHash {
-			return 0, fmt.Errorf("hash mismatch at seq %d", e.Seq)
+			return 0, bases, fmt.Errorf("hash mismatch at seq %d", e.Seq)
 		}
-		if l.kr != nil && !l.kr.VerifyBytes(e.KeyID, []byte(e.EntryHash), e.Signature) {
-			return 0, fmt.Errorf("signature invalid at seq %d", e.Seq)
+		basis, err := VerifyEntrySignature(l.kr, e, requireDual)
+		if err != nil {
+			return 0, bases, err
 		}
+		bases = append(bases, basis)
 		prev = e.EntryHash
 	}
-	return len(l.entries), nil
+	return len(l.entries), bases, nil
 }
 
 // Entries returns a copy of all evidence entries.

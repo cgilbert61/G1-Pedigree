@@ -68,6 +68,7 @@ func main() {
 	keyPath := flag.String("key-path", envOrDefault("PEDIGREE_KEY_PATH", ""), "Path to signing keyring JSON (default: <data-dir>/keyring.json)")
 	signerID := flag.String("signer-id", envOrDefault("PEDIGREE_SIGNER_ID", "g1-pedigree-core"), "Registered signer identity")
 	verifyMode := flag.String("verify-mode", envOrDefault("PEDIGREE_VERIFY_MODE", "enforce"), "Default verification mode: enforce or audit")
+	requireDual := flag.Bool("require-dual", envBool("PEDIGREE_REQUIRE_DUAL"), "Require dual-signed (Ed25519 + ML-DSA-65) artifacts during verification")
 	maxDepth := flag.Int("max-depth", 32, "Maximum recursive ancestry chain depth")
 	defaultTTLHours := flag.Int("default-ttl-hours", 720, "Default expiry ceiling in hours for all-external derivations")
 	healthcheck := flag.Bool("healthcheck", false, "Probe local /healthz and exit 0 if healthy")
@@ -125,6 +126,7 @@ func main() {
 	srv := api.NewServer(api.Config{
 		DefaultExpiryTTL:  time.Duration(*defaultTTLHours) * time.Hour,
 		DefaultVerifyMode: *verifyMode,
+		RequireDual:       *requireDual,
 		MaxChainDepth:     *maxDepth,
 		Tokens:            tokens,
 		Profile:           profile,

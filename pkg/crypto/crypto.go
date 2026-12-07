@@ -17,6 +17,25 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+)
+
+const (
+	AlgEd25519 = "Ed25519"
+	AlgMLDSA65 = "ML-DSA-65"
+
+	SigningProfileDual = "dual:ed25519+ml-dsa-65"
+
+	SignatureBasisDualVerified       = "dual-verified"
+	SignatureBasisSingleVerified     = "single-verified"
+	SignatureBasisDualRequired       = "dual-required"
+	SignatureBasisDualMissingMLDSA   = "dual-missing-mldsa"
+	SignatureBasisDualMissingEd25519 = "dual-missing-ed25519"
+	SignatureBasisDualInvalidMLDSA   = "dual-invalid-mldsa"
+	SignatureBasisDualInvalidEd25519 = "dual-invalid-ed25519"
+	SignatureBasisSingleInvalid      = "single-invalid"
+	SignatureBasisUnsupportedProfile = "unsupported-signing-profile"
 )
 
 // UUIDv7 generates a time-ordered RFC 9562 UUIDv7 string.
@@ -319,7 +338,8 @@ func VerifyMerkleProof(leaf []byte, proof []MerkleProofStep, expectedRoot string
 // DSSESignature is a single signature entry in a DSSE envelope.
 type DSSESignature struct {
 	KeyID string `json:"keyid"`
-	Sig   string `json:"sig"` // standard base64
+	Alg   string `json:"alg,omitempty"` // "Ed25519" (default when omitted) or "ML-DSA-65"
+	Sig   string `json:"sig"`           // standard base64
 }
 
 // DSSEEnvelope is the Dead Simple Signing Envelope (in-toto Statement form).
@@ -327,6 +347,14 @@ type DSSEEnvelope struct {
 	PayloadType string          `json:"payloadType"`
 	Payload     string          `json:"payload"` // standard base64
 	Signatures  []DSSESignature `json:"signatures"`
+}
+
+// VerifyResult captures the verified key IDs and cryptographic signature basis.
+type VerifyResult struct {
+	KeyID          string `json:"key_id,omitempty"`
+	MLDSAKeyID     string `json:"mldsa_key_id,omitempty"`
+	SigningProfile string `json:"signing_profile,omitempty"`
+	SignatureBasis string `json:"signature_basis"`
 }
 
 // DSSEPAE computes DSSE Pre-Authentication Encoding bytes.
@@ -338,7 +366,7 @@ func DSSEPAE(payloadType string, payload []byte) []byte {
 	return out
 }
 
-// SignDSSE signs payloadBytes with Ed25519 and returns a DSSEEnvelope.
+// SignDSSE signs payloadBytes with Ed25519 and returns a legacy single-signed DSSEEnvelope.
 func SignDSSE(payloadType string, payloadBytes []byte, keyID string, priv ed25519.PrivateKey) DSSEEnvelope {
 	pae := DSSEPAE(payloadType, payloadBytes)
 	sig := ed25519.Sign(priv, pae)
@@ -348,10 +376,50 @@ func SignDSSE(payloadType string, payloadBytes []byte, keyID string, priv ed2551
 		Signatures: []DSSESignature{
 			{
 				KeyID: keyID,
+				Alg:   AlgEd25519,
 				Sig:   base64.StdEncoding.EncodeToString(sig),
 			},
 		},
 	}
+}
+
+// SignDSSEDual signs payloadBytes with both Ed25519 and final FIPS 204 ML-DSA-65 (ctx = "").
+func SignDSSEDual(
+	payloadType string,
+	payloadBytes []byte,
+	edKeyID string,
+	edPriv ed25519.PrivateKey,
+	pqKeyID string,
+	pqPriv *mldsa65.PrivateKey,
+) (DSSEEnvelope, error) {
+	if len(edPriv) != ed25519.PrivateKeySize {
+		return DSSEEnvelope{}, errors.New("invalid Ed25519 private key")
+	}
+	if pqPriv == nil {
+		return DSSEEnvelope{}, errors.New("missing ML-DSA-65 private key")
+	}
+	pae := DSSEPAE(payloadType, payloadBytes)
+	edSig := ed25519.Sign(edPriv, pae)
+	pqSig := make([]byte, mldsa65.SignatureSize)
+	if err := mldsa65.SignTo(pqPriv, pae, nil, true, pqSig); err != nil {
+		return DSSEEnvelope{}, fmt.Errorf("ml-dsa-65 sign: %w", err)
+	}
+	return DSSEEnvelope{
+		PayloadType: payloadType,
+		Payload:     base64.StdEncoding.EncodeToString(payloadBytes),
+		Signatures: []DSSESignature{
+			{
+				KeyID: edKeyID,
+				Alg:   AlgEd25519,
+				Sig:   base64.StdEncoding.EncodeToString(edSig),
+			},
+			{
+				KeyID: pqKeyID,
+				Alg:   AlgMLDSA65,
+				Sig:   base64.StdEncoding.EncodeToString(pqSig),
+			},
+		},
+	}, nil
 }
 
 // DecodePayload decodes the base64 payload of a DSSE envelope.
@@ -359,41 +427,47 @@ func (e DSSEEnvelope) DecodePayload() ([]byte, error) {
 	return base64.StdEncoding.DecodeString(e.Payload)
 }
 
-// PublicKeyRecord represents a published signing or verifying Ed25519 public key.
+// PublicKeyRecord represents a published signing or verifying public key (Ed25519 or ML-DSA-65).
 type PublicKeyRecord struct {
-	KeyID     string    `json:"key_id"`
-	SignerID  string    `json:"signer_id"`
-	Algorithm string    `json:"algorithm"`
-	PublicKey string    `json:"public_key"` // base64 raw 32-byte Ed25519 pubkey
-	Status    string    `json:"status"`     // "active" or "retired_verifying"
-	CreatedAt time.Time `json:"created_at"`
+	KeyID     string     `json:"key_id"`
+	SignerID  string     `json:"signer_id"`
+	Algorithm string     `json:"algorithm"`
+	PublicKey string     `json:"public_key"` // base64 raw key (32 B Ed25519 or 1952 B ML-DSA-65)
+	Status    string     `json:"status"`     // "active" or "retired_verifying"
+	CreatedAt time.Time  `json:"created_at"`
 	RetiredAt *time.Time `json:"retired_at,omitempty"`
 }
 
 type persistedKeyFile struct {
-	ActiveKeyID string             `json:"active_key_id"`
-	SignerID    string             `json:"signer_id"`
-	PrivateKeys map[string]string  `json:"private_keys"` // key_id -> base64 seed/priv
-	PublicKeys  []PublicKeyRecord  `json:"public_keys"`
+	ActiveKeyID      string            `json:"active_key_id"`
+	ActiveMLDSAKeyID string            `json:"active_mldsa_key_id,omitempty"`
+	SignerID         string            `json:"signer_id"`
+	PrivateKeys      map[string]string `json:"private_keys"`                 // key_id -> base64 Ed25519 priv
+	MLDSAPrivateKeys map[string]string `json:"mldsa_private_keys,omitempty"` // key_id -> base64 ML-DSA-65 priv
+	PublicKeys       []PublicKeyRecord `json:"public_keys"`
 }
 
-// KeyRing manages the core's overlapping signing keys and registered external pipeline public keys.
+// KeyRing manages the core's overlapping dual signing keys (Ed25519 + ML-DSA-65)
+// and registered external pipeline public keys.
 type KeyRing struct {
-	mu          sync.RWMutex
-	path        string
-	signerID    string
-	activeKeyID string
-	privateKeys map[string]ed25519.PrivateKey
-	publicKeys  map[string]PublicKeyRecord
+	mu               sync.RWMutex
+	path             string
+	signerID         string
+	activeKeyID      string
+	activeMLDSAKeyID string
+	privateKeys      map[string]ed25519.PrivateKey
+	mldsaPrivateKeys map[string]*mldsa65.PrivateKey
+	publicKeys       map[string]PublicKeyRecord
 }
 
-// LoadOrCreateKeyRing loads an existing key file or generates a new Ed25519 key pair.
+// LoadOrCreateKeyRing loads an existing key file or generates a new dual (Ed25519 + ML-DSA-65) keypair.
 func LoadOrCreateKeyRing(path, signerID string) (*KeyRing, error) {
 	kr := &KeyRing{
-		path:        path,
-		signerID:    signerID,
-		privateKeys: make(map[string]ed25519.PrivateKey),
-		publicKeys:  make(map[string]PublicKeyRecord),
+		path:             path,
+		signerID:         signerID,
+		privateKeys:      make(map[string]ed25519.PrivateKey),
+		mldsaPrivateKeys: make(map[string]*mldsa65.PrivateKey),
+		publicKeys:       make(map[string]PublicKeyRecord),
 	}
 	if path != "" {
 		if data, err := os.ReadFile(path); err == nil {
@@ -402,6 +476,7 @@ func LoadOrCreateKeyRing(path, signerID string) (*KeyRing, error) {
 				return nil, fmt.Errorf("parse keyring %s: %w", path, err)
 			}
 			kr.activeKeyID = pf.ActiveKeyID
+			kr.activeMLDSAKeyID = pf.ActiveMLDSAKeyID
 			if pf.SignerID != "" {
 				kr.signerID = pf.SignerID
 			}
@@ -412,10 +487,36 @@ func LoadOrCreateKeyRing(path, signerID string) (*KeyRing, error) {
 				}
 				kr.privateKeys[kid] = ed25519.PrivateKey(raw)
 			}
+			for kid, b64 := range pf.MLDSAPrivateKeys {
+				raw, err := base64.StdEncoding.DecodeString(b64)
+				if err != nil {
+					return nil, fmt.Errorf("decode ml-dsa-65 private key %s: %w", kid, err)
+				}
+				var sk mldsa65.PrivateKey
+				if err := sk.UnmarshalBinary(raw); err != nil {
+					return nil, fmt.Errorf("unmarshal ml-dsa-65 private key %s: %w", kid, err)
+				}
+				kr.mldsaPrivateKeys[kid] = &sk
+			}
 			for _, pk := range pf.PublicKeys {
+				if pk.Algorithm == "" {
+					pk.Algorithm = AlgEd25519
+				}
 				kr.publicKeys[pk.KeyID] = pk
 			}
 			if kr.activeKeyID != "" && kr.privateKeys[kr.activeKeyID] != nil {
+				// Upgrade legacy Ed25519-only keyring additively by generating an ML-DSA-65 keypair.
+				if kr.activeMLDSAKeyID == "" || kr.mldsaPrivateKeys[kr.activeMLDSAKeyID] == nil {
+					kr.mu.Lock()
+					_, err := kr.generateMLDSALocked(time.Now().UTC())
+					if err == nil {
+						err = kr.persistLocked()
+					}
+					kr.mu.Unlock()
+					if err != nil {
+						return nil, err
+					}
+				}
 				return kr, nil
 			}
 		}
@@ -426,7 +527,39 @@ func LoadOrCreateKeyRing(path, signerID string) (*KeyRing, error) {
 	return kr, nil
 }
 
-// Rotate generates a new active Ed25519 key and moves the previous active key to retired_verifying.
+func (kr *KeyRing) generateMLDSALocked(now time.Time) (PublicKeyRecord, error) {
+	if kr.activeMLDSAKeyID != "" {
+		if prev, ok := kr.publicKeys[kr.activeMLDSAKeyID]; ok {
+			prev.Status = "retired_verifying"
+			prev.RetiredAt = &now
+			kr.publicKeys[kr.activeMLDSAKeyID] = prev
+		}
+	}
+	pub, priv, err := mldsa65.GenerateKey(rand.Reader)
+	if err != nil {
+		return PublicKeyRecord{}, err
+	}
+	pubBytes, err := pub.MarshalBinary()
+	if err != nil {
+		return PublicKeyRecord{}, err
+	}
+	fp := SHA256Hex(pubBytes)[:12]
+	kid := fmt.Sprintf("mldsa65-%s", fp)
+	rec := PublicKeyRecord{
+		KeyID:     kid,
+		SignerID:  kr.signerID,
+		Algorithm: AlgMLDSA65,
+		PublicKey: base64.StdEncoding.EncodeToString(pubBytes),
+		Status:    "active",
+		CreatedAt: now,
+	}
+	kr.activeMLDSAKeyID = kid
+	kr.mldsaPrivateKeys[kid] = priv
+	kr.publicKeys[kid] = rec
+	return rec, nil
+}
+
+// Rotate generates new active Ed25519 and ML-DSA-65 keypairs and moves previous active keys to retired_verifying.
 func (kr *KeyRing) Rotate() (PublicKeyRecord, error) {
 	kr.mu.Lock()
 	defer kr.mu.Unlock()
@@ -449,7 +582,7 @@ func (kr *KeyRing) Rotate() (PublicKeyRecord, error) {
 	rec := PublicKeyRecord{
 		KeyID:     kid,
 		SignerID:  kr.signerID,
-		Algorithm: "Ed25519",
+		Algorithm: AlgEd25519,
 		PublicKey: base64.StdEncoding.EncodeToString(pub),
 		Status:    "active",
 		CreatedAt: now,
@@ -458,22 +591,42 @@ func (kr *KeyRing) Rotate() (PublicKeyRecord, error) {
 	kr.privateKeys[kid] = priv
 	kr.publicKeys[kid] = rec
 
+	if _, err := kr.generateMLDSALocked(now); err != nil {
+		return PublicKeyRecord{}, err
+	}
+
 	if err := kr.persistLocked(); err != nil {
 		return PublicKeyRecord{}, err
 	}
 	return rec, nil
 }
 
-// RegisterPublicKey registers an external pipeline or Docket verifier public key.
+// RegisterPublicKey registers an external pipeline or Docket verifier public key (Ed25519 or ML-DSA-65).
 func (kr *KeyRing) RegisterPublicKey(rec PublicKeyRecord) error {
 	kr.mu.Lock()
 	defer kr.mu.Unlock()
-	raw, err := base64.StdEncoding.DecodeString(rec.PublicKey)
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return errors.New("invalid Ed25519 public key")
-	}
 	if rec.Algorithm == "" {
-		rec.Algorithm = "Ed25519"
+		rec.Algorithm = AlgEd25519
+	}
+	raw, err := base64.StdEncoding.DecodeString(rec.PublicKey)
+	if err != nil {
+		return errors.New("invalid base64 public key")
+	}
+	switch rec.Algorithm {
+	case AlgEd25519:
+		if len(raw) != ed25519.PublicKeySize {
+			return errors.New("invalid Ed25519 public key")
+		}
+	case AlgMLDSA65:
+		if len(raw) != mldsa65.PublicKeySize {
+			return errors.New("invalid ML-DSA-65 public key")
+		}
+		var pk mldsa65.PublicKey
+		if err := pk.UnmarshalBinary(raw); err != nil {
+			return fmt.Errorf("invalid ML-DSA-65 public key: %w", err)
+		}
+	default:
+		return fmt.Errorf("unsupported public key algorithm %q", rec.Algorithm)
 	}
 	if rec.Status == "" {
 		rec.Status = "active"
@@ -485,11 +638,29 @@ func (kr *KeyRing) RegisterPublicKey(rec PublicKeyRecord) error {
 	return kr.persistLocked()
 }
 
-// ActiveSigningKey returns the active signer_id, key_id, and private key.
+// ActiveSigningKey returns the active signer_id, Ed25519 key_id, and Ed25519 private key.
 func (kr *KeyRing) ActiveSigningKey() (string, string, ed25519.PrivateKey) {
 	kr.mu.RLock()
 	defer kr.mu.RUnlock()
 	return kr.signerID, kr.activeKeyID, kr.privateKeys[kr.activeKeyID]
+}
+
+// ActiveMLDSASigningKey returns the active signer_id, ML-DSA-65 key_id, and ML-DSA-65 private key.
+func (kr *KeyRing) ActiveMLDSASigningKey() (string, string, *mldsa65.PrivateKey) {
+	kr.mu.RLock()
+	defer kr.mu.RUnlock()
+	return kr.signerID, kr.activeMLDSAKeyID, kr.mldsaPrivateKeys[kr.activeMLDSAKeyID]
+}
+
+// SignDSSEDual signs payloadBytes with both the active Ed25519 and ML-DSA-65 keys.
+func (kr *KeyRing) SignDSSEDual(payloadType string, payloadBytes []byte) (DSSEEnvelope, error) {
+	kr.mu.RLock()
+	edKID := kr.activeKeyID
+	edPriv := kr.privateKeys[edKID]
+	pqKID := kr.activeMLDSAKeyID
+	pqPriv := kr.mldsaPrivateKeys[pqKID]
+	kr.mu.RUnlock()
+	return SignDSSEDual(payloadType, payloadBytes, edKID, edPriv, pqKID, pqPriv)
 }
 
 // SignBytes signs arbitrary bytes with the active Ed25519 key and returns (keyID, base64Sig).
@@ -501,7 +672,30 @@ func (kr *KeyRing) SignBytes(msg []byte) (string, string) {
 	return kr.activeKeyID, base64.StdEncoding.EncodeToString(sig)
 }
 
-// VerifyBytes verifies an Ed25519 signature by key_id against active or retired keys.
+// SignBytesDual signs arbitrary bytes with both active Ed25519 and ML-DSA-65 keys.
+func (kr *KeyRing) SignBytesDual(msg []byte) (edKeyID, edSigB64, pqKeyID, pqSigB64 string, err error) {
+	kr.mu.RLock()
+	edKeyID = kr.activeKeyID
+	edPriv := kr.privateKeys[edKeyID]
+	pqKeyID = kr.activeMLDSAKeyID
+	pqPriv := kr.mldsaPrivateKeys[pqKeyID]
+	kr.mu.RUnlock()
+
+	if len(edPriv) != ed25519.PrivateKeySize {
+		return "", "", "", "", errors.New("missing active Ed25519 private key")
+	}
+	if pqPriv == nil {
+		return "", "", "", "", errors.New("missing active ML-DSA-65 private key")
+	}
+	edSig := ed25519.Sign(edPriv, msg)
+	pqSig := make([]byte, mldsa65.SignatureSize)
+	if err := mldsa65.SignTo(pqPriv, msg, nil, true, pqSig); err != nil {
+		return "", "", "", "", fmt.Errorf("ml-dsa-65 sign: %w", err)
+	}
+	return edKeyID, base64.StdEncoding.EncodeToString(edSig), pqKeyID, base64.StdEncoding.EncodeToString(pqSig), nil
+}
+
+// VerifyBytes verifies an Ed25519 or ML-DSA-65 signature by key_id against active or retired keys.
 func (kr *KeyRing) VerifyBytes(keyID string, msg []byte, sigB64 string) bool {
 	kr.mu.RLock()
 	rec, ok := kr.publicKeys[keyID]
@@ -509,33 +703,168 @@ func (kr *KeyRing) VerifyBytes(keyID string, msg []byte, sigB64 string) bool {
 	if !ok {
 		return false
 	}
+	alg := rec.Algorithm
+	if alg == "" {
+		alg = AlgEd25519
+	}
 	pub, err := base64.StdEncoding.DecodeString(rec.PublicKey)
-	if err != nil || len(pub) != ed25519.PublicKeySize {
+	if err != nil {
 		return false
 	}
 	sig, err := base64.StdEncoding.DecodeString(sigB64)
-	if err != nil || len(sig) != ed25519.SignatureSize {
+	if err != nil {
 		return false
 	}
-	return ed25519.Verify(ed25519.PublicKey(pub), msg, sig)
+	switch alg {
+	case AlgEd25519:
+		if len(pub) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
+			return false
+		}
+		return ed25519.Verify(ed25519.PublicKey(pub), msg, sig)
+	case AlgMLDSA65:
+		if len(pub) != mldsa65.PublicKeySize || len(sig) != mldsa65.SignatureSize {
+			return false
+		}
+		var pk mldsa65.PublicKey
+		if err := pk.UnmarshalBinary(pub); err != nil {
+			return false
+		}
+		return mldsa65.Verify(&pk, msg, nil, sig)
+	default:
+		return false
+	}
 }
 
-// VerifyDSSE verifies a DSSE envelope against the keyring (requires at least one valid signature).
-func (kr *KeyRing) VerifyDSSE(env DSSEEnvelope) (string, error) {
+func extractSigningProfile(payloadBytes []byte) string {
+	var m map[string]any
+	if err := json.Unmarshal(payloadBytes, &m); err != nil {
+		return ""
+	}
+	if v, ok := m["signing_profile"].(string); ok {
+		return v
+	}
+	return ""
+}
+
+func (kr *KeyRing) resolveSigAlg(s DSSESignature) string {
+	if s.Alg != "" {
+		return s.Alg
+	}
+	kr.mu.RLock()
+	rec, ok := kr.publicKeys[s.KeyID]
+	kr.mu.RUnlock()
+	if ok && rec.Algorithm != "" {
+		return rec.Algorithm
+	}
+	return AlgEd25519
+}
+
+// VerifyDSSEWithPolicy verifies a DSSE envelope according to the signed payload's signing_profile
+// and the requireDual policy, returning the explicit signature_basis.
+func (kr *KeyRing) VerifyDSSEWithPolicy(env DSSEEnvelope, requireDual bool) (VerifyResult, error) {
 	if len(env.Signatures) == 0 {
-		return "", errors.New("DSSE envelope has no signatures")
+		return VerifyResult{SignatureBasis: SignatureBasisSingleInvalid}, errors.New("DSSE envelope has no signatures")
 	}
 	payloadBytes, err := env.DecodePayload()
 	if err != nil {
-		return "", fmt.Errorf("invalid base64 payload: %w", err)
+		return VerifyResult{SignatureBasis: SignatureBasisSingleInvalid}, fmt.Errorf("invalid base64 payload: %w", err)
 	}
+	profile := extractSigningProfile(payloadBytes)
 	pae := DSSEPAE(env.PayloadType, payloadBytes)
-	for _, s := range env.Signatures {
-		if kr.VerifyBytes(s.KeyID, pae, s.Sig) {
-			return s.KeyID, nil
+
+	switch profile {
+	case "":
+		// Legacy single-signed record (Ed25519).
+		for _, s := range env.Signatures {
+			if kr.resolveSigAlg(s) != AlgEd25519 {
+				continue
+			}
+			if kr.VerifyBytes(s.KeyID, pae, s.Sig) {
+				if requireDual {
+					return VerifyResult{
+						KeyID:          s.KeyID,
+						SignatureBasis: SignatureBasisDualRequired,
+					}, errors.New("policy requires dual-signed artifact (dual:ed25519+ml-dsa-65); legacy single-signed artifact rejected")
+				}
+				return VerifyResult{
+					KeyID:          s.KeyID,
+					SignatureBasis: SignatureBasisSingleVerified,
+				}, nil
+			}
 		}
+		return VerifyResult{SignatureBasis: SignatureBasisSingleInvalid}, fmt.Errorf("no valid Ed25519 signature found (checked %d signature(s))", len(env.Signatures))
+
+	case SigningProfileDual:
+		var edSigs, pqSigs []DSSESignature
+		for _, s := range env.Signatures {
+			switch kr.resolveSigAlg(s) {
+			case AlgEd25519:
+				edSigs = append(edSigs, s)
+			case AlgMLDSA65:
+				pqSigs = append(pqSigs, s)
+			}
+		}
+		if len(edSigs) == 0 {
+			return VerifyResult{
+				SigningProfile: profile,
+				SignatureBasis: SignatureBasisDualMissingEd25519,
+			}, errors.New("artifact claims dual:ed25519+ml-dsa-65 but is missing Ed25519 signature")
+		}
+		if len(pqSigs) == 0 {
+			return VerifyResult{
+				SigningProfile: profile,
+				SignatureBasis: SignatureBasisDualMissingMLDSA,
+			}, errors.New("artifact claims dual:ed25519+ml-dsa-65 but is missing ML-DSA-65 signature")
+		}
+		var verifiedEdKID string
+		for _, s := range edSigs {
+			if kr.VerifyBytes(s.KeyID, pae, s.Sig) {
+				verifiedEdKID = s.KeyID
+				break
+			}
+		}
+		if verifiedEdKID == "" {
+			return VerifyResult{
+				SigningProfile: profile,
+				SignatureBasis: SignatureBasisDualInvalidEd25519,
+			}, errors.New("dual-signed artifact failed Ed25519 signature verification")
+		}
+		var verifiedPQKID string
+		for _, s := range pqSigs {
+			if kr.VerifyBytes(s.KeyID, pae, s.Sig) {
+				verifiedPQKID = s.KeyID
+				break
+			}
+		}
+		if verifiedPQKID == "" {
+			return VerifyResult{
+				KeyID:          verifiedEdKID,
+				SigningProfile: profile,
+				SignatureBasis: SignatureBasisDualInvalidMLDSA,
+			}, errors.New("dual-signed artifact failed ML-DSA-65 signature verification")
+		}
+		return VerifyResult{
+			KeyID:          verifiedEdKID,
+			MLDSAKeyID:     verifiedPQKID,
+			SigningProfile: profile,
+			SignatureBasis: SignatureBasisDualVerified,
+		}, nil
+
+	default:
+		return VerifyResult{
+			SigningProfile: profile,
+			SignatureBasis: SignatureBasisUnsupportedProfile,
+		}, fmt.Errorf("unsupported signing_profile %q", profile)
 	}
-	return "", fmt.Errorf("no valid signature found (checked %d signature(s))", len(env.Signatures))
+}
+
+// VerifyDSSE verifies a DSSE envelope against the keyring (enforcing dual-signing whenever claimed).
+func (kr *KeyRing) VerifyDSSE(env DSSEEnvelope) (string, error) {
+	res, err := kr.VerifyDSSEWithPolicy(env, false)
+	if err != nil {
+		return "", err
+	}
+	return res.KeyID, nil
 }
 
 // ListPublicKeys returns all published public keys (active and retired_verifying).
@@ -560,13 +889,22 @@ func (kr *KeyRing) persistLocked() error {
 		return err
 	}
 	pf := persistedKeyFile{
-		ActiveKeyID: kr.activeKeyID,
-		SignerID:    kr.signerID,
-		PrivateKeys: make(map[string]string, len(kr.privateKeys)),
-		PublicKeys:  make([]PublicKeyRecord, 0, len(kr.publicKeys)),
+		ActiveKeyID:      kr.activeKeyID,
+		ActiveMLDSAKeyID: kr.activeMLDSAKeyID,
+		SignerID:         kr.signerID,
+		PrivateKeys:      make(map[string]string, len(kr.privateKeys)),
+		MLDSAPrivateKeys: make(map[string]string, len(kr.mldsaPrivateKeys)),
+		PublicKeys:       make([]PublicKeyRecord, 0, len(kr.publicKeys)),
 	}
 	for kid, priv := range kr.privateKeys {
 		pf.PrivateKeys[kid] = base64.StdEncoding.EncodeToString(priv)
+	}
+	for kid, priv := range kr.mldsaPrivateKeys {
+		raw, err := priv.MarshalBinary()
+		if err != nil {
+			return err
+		}
+		pf.MLDSAPrivateKeys[kid] = base64.StdEncoding.EncodeToString(raw)
 	}
 	for _, pk := range kr.publicKeys {
 		pf.PublicKeys = append(pf.PublicKeys, pk)

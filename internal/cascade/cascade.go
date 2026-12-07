@@ -16,6 +16,7 @@ const PayloadTypeDeletionProofV1 = "application/vnd.g1.deletion-proof.v1+json"
 // DeletionProof is a signed list of all revoked descendants and their store locators.
 type DeletionProof struct {
 	CascadeID        string                       `json:"cascade_id"`
+	SigningProfile   string                       `json:"signing_profile,omitempty"`
 	RootRef          string                       `json:"root_ref"`
 	Reason           string                       `json:"reason"`
 	AuthorizingHuman string                       `json:"authorizing_human"`
@@ -78,9 +79,10 @@ func (s *Service) Revoke(rootRef, reason, authorizingHuman string) (*CascadeResu
 		return nil, fmt.Errorf("apply atomic cascade: %w", err)
 	}
 
-	signerID, keyID, priv := s.kr.ActiveSigningKey()
+	signerID, keyID, _ := s.kr.ActiveSigningKey()
 	proof := DeletionProof{
 		CascadeID:        cascadeID,
+		SigningProfile:   crypto.SigningProfileDual,
 		RootRef:          rootRef,
 		Reason:           reason,
 		AuthorizingHuman: authorizingHuman,
@@ -94,7 +96,10 @@ func (s *Service) Revoke(rootRef, reason, authorizingHuman string) (*CascadeResu
 	if err != nil {
 		return nil, err
 	}
-	proofEnv := crypto.SignDSSE(PayloadTypeDeletionProofV1, proofBytes, keyID, priv)
+	proofEnv, err := s.kr.SignDSSEDual(PayloadTypeDeletionProofV1, proofBytes)
+	if err != nil {
+		return nil, fmt.Errorf("dual-sign deletion proof: %w", err)
+	}
 
 	wormEntry, err := s.worm.Append("revocation_cascade", map[string]any{
 		"cascade_id":        cascadeID,
@@ -121,9 +126,10 @@ func (s *Service) BuildDeletionProof(cascadeID string) (*crypto.DSSEEnvelope, er
 	if !ok {
 		return nil, store.ErrNotFound
 	}
-	signerID, keyID, priv := s.kr.ActiveSigningKey()
+	signerID, keyID, _ := s.kr.ActiveSigningKey()
 	proof := DeletionProof{
 		CascadeID:        c.CascadeID,
+		SigningProfile:   crypto.SigningProfileDual,
 		RootRef:          c.RootRef,
 		Reason:           c.Reason,
 		AuthorizingHuman: c.AuthorizingHuman,
@@ -137,6 +143,9 @@ func (s *Service) BuildDeletionProof(cascadeID string) (*crypto.DSSEEnvelope, er
 	if err != nil {
 		return nil, err
 	}
-	env := crypto.SignDSSE(PayloadTypeDeletionProofV1, proofBytes, keyID, priv)
+	env, err := s.kr.SignDSSEDual(PayloadTypeDeletionProofV1, proofBytes)
+	if err != nil {
+		return nil, fmt.Errorf("dual-sign deletion proof: %w", err)
+	}
 	return &env, nil
 }

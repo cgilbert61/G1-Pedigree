@@ -21,12 +21,13 @@ import (
 
 // Config holds runtime configuration for the Pedigree HTTP server.
 type Config struct {
-	DefaultExpiryTTL   time.Duration
-	DefaultVerifyMode  string // "enforce" or "audit"
-	MaxChainDepth      int
-	Tokens             map[string]Principal // API key -> Principal
-	Profile            string
-	DemoBootstrap      bool
+	DefaultExpiryTTL  time.Duration
+	DefaultVerifyMode string // "enforce" or "audit"
+	RequireDual       bool   // if true, legacy single-signed artifacts are rejected
+	MaxChainDepth     int
+	Tokens            map[string]Principal // API key -> Principal
+	Profile           string
+	DemoBootstrap     bool
 }
 
 // Principal represents an authenticated caller.
@@ -453,20 +454,21 @@ func (s *Server) handleSign(w http.ResponseWriter, r *http.Request, p Principal)
 		return
 	}
 
-	signerID, keyID, priv := s.kr.ActiveSigningKey()
+	signerID, keyID, _ := s.kr.ActiveSigningKey()
 	if req.Derivative.BatchMode == "" {
 		req.Derivative.BatchMode = "single"
 	}
 
 	payload := record.DerivationPayload{
-		RecordID:      crypto.UUIDv7(),
-		RecordVersion: 1,
-		Derivative:    req.Derivative,
-		Sources:       req.Sources,
-		SourcesRoot:   sourcesRoot,
-		SourceCount:   len(req.Sources),
-		Transform:     req.Transform,
-		Authority:     req.Authority,
+		RecordID:       crypto.UUIDv7(),
+		RecordVersion:  1,
+		SigningProfile: crypto.SigningProfileDual,
+		Derivative:     req.Derivative,
+		Sources:        req.Sources,
+		SourcesRoot:    sourcesRoot,
+		SourceCount:    len(req.Sources),
+		Transform:      req.Transform,
+		Authority:      req.Authority,
 		Classification: record.Classification{
 			Level:           computedClass,
 			HandlingTerms:   record.UnionHandlingTerms(handlingSets...),
@@ -494,7 +496,11 @@ func (s *Server) handleSign(w http.ResponseWriter, r *http.Request, p Principal)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	env := crypto.SignDSSE(record.PayloadTypeDerivationV1, payloadBytes, keyID, priv)
+	env, err := s.kr.SignDSSEDual(record.PayloadTypeDerivationV1, payloadBytes)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	sr, err := s.store.PutRecord(env, payload)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -522,6 +528,9 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request, p Principa
 	}
 	if req.EnforcementMode == "" {
 		req.EnforcementMode = s.cfg.DefaultVerifyMode
+	}
+	if s.cfg.RequireDual {
+		req.RequireDual = true
 	}
 	verdict := s.verifier.Verify(req)
 	if verdict.Valid {
@@ -855,9 +864,10 @@ func (s *Server) handleRegisterDocket(w http.ResponseWriter, r *http.Request, p 
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "docket_id, content_sha256, classification, and expires_at are required"})
 		return
 	}
-	signerID, keyID, priv := s.kr.ActiveSigningKey()
+	signerID, keyID, _ := s.kr.ActiveSigningKey()
 	doc := record.DocketRecord{
 		DocketID:       req.DocketID,
+		SigningProfile: crypto.SigningProfileDual,
 		ContentSHA256:  req.ContentSHA256,
 		Classification: strings.ToUpper(req.Classification),
 		HandlingTerms:  record.UnionHandlingTerms(req.HandlingTerms),
@@ -871,7 +881,11 @@ func (s *Server) handleRegisterDocket(w http.ResponseWriter, r *http.Request, p 
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	env := crypto.SignDSSE(record.PayloadTypeDocketV1, raw, keyID, priv)
+	env, err := s.kr.SignDSSEDual(record.PayloadTypeDocketV1, raw)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	if err := s.store.PutDocketRecord(env, doc); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
