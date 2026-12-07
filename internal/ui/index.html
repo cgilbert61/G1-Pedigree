@@ -102,7 +102,7 @@
     <img src="/g1_logo.jpg" alt="G1163RT Security Labs Logo" class="g1-logo" />
     <div class="brand-title">
       <h1><span>G1 Pedigree</span> · Provenance &amp; Cascade Console</h1>
-      <div class="brand-sub">G1163RT Security Labs · DSSE Ed25519 Derivation Attestation</div>
+      <div class="brand-sub">G1163RT Security Labs · Dual-Signed DSSE (Ed25519 + ML-DSA-65 FIPS 204)</div>
     </div>
   </div>
   <div class="auth-bar">
@@ -126,6 +126,7 @@
     <div class="stat"><div class="label">Derivation Records</div><div class="val" id="st-records">0</div></div>
     <div class="stat"><div class="label">WORM Evidence Entries</div><div class="val" id="st-worm">0</div></div>
     <div class="stat"><div class="label">Verify Mode</div><div class="val" id="st-mode">...</div></div>
+    <div class="stat"><div class="label">Signing Profile (FIPS 204)</div><div class="val" style="font-size:14px;margin-top:8px;"><span class="badge ok">Dual: Ed25519 + ML-DSA-65</span></div></div>
   </div>
 
   <section id="view-demo" class="card">
@@ -181,7 +182,7 @@
   <section id="view-records" class="card hidden">
     <h3>Derivation Records</h3>
     <table>
-      <thead><tr><th>Record ID</th><th>Class</th><th>Classification</th><th>Provenance</th><th>Human Authority</th><th>Status</th><th>Action</th></tr></thead>
+      <thead><tr><th>Record ID</th><th>Class</th><th>Classification</th><th>Provenance</th><th>Signing Profile</th><th>Human Authority</th><th>Status</th><th>Action</th></tr></thead>
       <tbody id="recordsBody"></tbody>
     </table>
   </section>
@@ -217,13 +218,13 @@
   </section>
 
   <section id="view-evidence" class="card hidden">
-    <h3>WORM Evidence Log (Hash-Chained · Ed25519 Signed)</h3>
+    <h3>WORM Evidence Log (Hash-Chained · Dual-Signed: Ed25519 + ML-DSA-65)</h3>
     <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;">
       <button class="primary" onclick="verifyWorm()">Verify Hash Chain</button>
       <span id="wormVerifyBadge"></span>
     </div>
     <table>
-      <thead><tr><th>Seq</th><th>Timestamp</th><th>Event</th><th>Entry Hash</th><th>Key ID</th></tr></thead>
+      <thead><tr><th>Seq</th><th>Timestamp</th><th>Event</th><th>Entry Hash</th><th>Signature Profile</th><th>Key IDs</th></tr></thead>
       <tbody id="evidenceBody"></tbody>
     </table>
   </section>
@@ -504,10 +505,14 @@ async function refreshAll() {
       const provBadge = p.classification.provenance_basis === 'declared'
         ? '<span class="badge warn">DECLARED (external)</span>'
         : '<span class="badge ok">EXAMINED</span>';
+      const sigBadge = p.signing_profile === 'dual:ed25519+ml-dsa-65'
+        ? '<span class="badge ok">dual:ed25519+ml-dsa-65</span>'
+        : '<span class="badge warn">single (legacy)</span>';
       tr.innerHTML = `<td class="mono">${p.record_id}</td>
         <td>${p.derivative.artifact_class}</td>
         <td>${p.classification.level}</td>
         <td>${provBadge}</td>
+        <td>${sigBadge}</td>
         <td class="mono">${p.authority.human_id}</td>
         <td>${statusBadge}</td>
         <td><button onclick="openChain('${p.record_id}')">Chain</button></td>`;
@@ -533,8 +538,13 @@ async function refreshAll() {
     tb.innerHTML = '';
     (ev.entries || []).slice().reverse().forEach(e => {
       const tr = document.createElement('tr');
+      const isDual = e.signing_profile === 'dual:ed25519+ml-dsa-65' || (e.payload && e.payload.signing_profile === 'dual:ed25519+ml-dsa-65');
+      const sigPill = isDual
+        ? '<span class="badge ok">dual:ed25519+ml-dsa-65</span>'
+        : '<span class="badge warn">single (legacy)</span>';
+      const keyIds = e.mldsa_key_id ? `${e.key_id}<br>${e.mldsa_key_id}` : e.key_id;
       tr.innerHTML = `<td>${e.seq}</td><td class="mono">${e.timestamp}</td><td>${e.event_type}</td>
-        <td class="mono">${e.entry_hash.slice(0,18)}...</td><td class="mono">${e.key_id}</td>`;
+        <td class="mono">${e.entry_hash.slice(0,18)}...</td><td>${sigPill}</td><td class="mono">${keyIds}</td>`;
       tb.appendChild(tr);
     });
   } catch (e) {}
