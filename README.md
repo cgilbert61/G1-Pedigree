@@ -66,7 +66,10 @@ See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the complete operational, pipeline,
 
 - [spec/DERIVATION_RECORD_V1.md](spec/DERIVATION_RECORD_V1.md) — Normative V1 Derivation Record specification (`application/vnd.g1.derivation.v1+json`).
 - [spec/GOVERNED_WORK_V2.md](spec/GOVERNED_WORK_V2.md) — Normative V2 Governed-Work Profile & Rule Registry specification (`application/vnd.g1.work.v2+json`).
+- [docs/ROLLOUT_PLAN.md](docs/ROLLOUT_PLAN.md) — Enterprise rollout plan (trust boundaries, external anchoring, V1/V2 instrumentation, quantization, freshness bounds, and audit-to-enforce cutover).
+- [docs/IMPLEMENTATION_EVALUATION.md](docs/IMPLEMENTATION_EVALUATION.md) — Empirical implementation evaluation of the V1 + V2 (Phases 0–2) build and known scope boundaries.
 - [docs/WORKFLOW.md](docs/WORKFLOW.md) — End-to-end pipeline, SecOps, governed-work, and rollout workflow guide.
+- [docs/federal_devsecops_compliance_report.md](docs/federal_devsecops_compliance_report.md) — Empirical Federal DevSecOps compliance report (8/8 gates PASS).
 - [schemas/](schemas/) — JSON Schema Draft 2020-12 definitions (`derivation.v1.schema.json`, `work.v2.schema.json`, `rule.v2.schema.json`, `evidence.v1.schema.json`).
 - [cmd/g1-pedigree-core/](cmd/g1-pedigree-core/) — Single static Go binary entrypoint.
 - [pkg/](pkg/) — Reusable Go libraries (`pkg/crypto`, `pkg/record`, `pkg/verifier`).
