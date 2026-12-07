@@ -64,12 +64,10 @@ sequenceDiagram
 
 ## 3. SecOps & Auditor Console Workflows
 
-### 3.1 Record Browser (Dark & Light Mode)
+### 3.1 Record Browser
 Operators inspect every registered derivation record, its computed classification, provenance basis (`EXAMINED` vs `DECLARED (external)`), bound `human_id`, and live revocation status.
 
-![Record Browser — Dark Mode](assets/console_records_dark.png)
-
-![Record Browser — Light Mode](assets/console_records_light.png)
+![Record Browser](assets/console_records_light.png)
 
 ### 3.2 Auditor's Ancestry Chain Inspection
 Clicking **Chain** on any derivative (such as an agent `output` or `summary`) resolves the full recursive ancestry tree down to its originating `docket_record` attestations and `external` claims — verifying Ed25519 signatures at every hop.

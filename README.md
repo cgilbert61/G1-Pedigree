@@ -38,12 +38,10 @@ See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the complete operational, pipeline,
 
 <p align="center"><img src="docs/assets/console_demo_workflow.png" alt="G1 Pedigree Console — Interactive 6-Stage Live Demo Workflow" width="900" /></p>
 
-### 1. Derivation Record Browser (Dark Mode & Light Mode)
+### 1. Derivation Record Browser
 > Real-time view of every signed derivative across the estate, showing computed classification, provenance basis (`EXAMINED` vs `DECLARED`), bound human authority, and live revocation state — with one-click Light/Dark theme switching.
 
-<p align="center"><img src="docs/assets/console_records_dark.png" alt="G1 Pedigree Console — Record Browser (Dark Mode)" width="900" /></p>
-
-<p align="center"><img src="docs/assets/console_records_light.png" alt="G1 Pedigree Console — Record Browser (Light Mode)" width="900" /></p>
+<p align="center"><img src="docs/assets/console_records_light.png" alt="G1 Pedigree Console — Record Browser" width="900" /></p>
 
 ### 2. Interactive Ancestry Chain Viewer
 > Click **Chain** on any derivative to inspect its full recursive ancestry tree (`memory_entry -> summary -> embedding -> chunk -> S3 / SharePoint source anchors`), with live Ed25519 signature status, model identity, and human authority at every hop.
