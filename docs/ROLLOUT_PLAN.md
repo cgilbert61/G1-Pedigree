@@ -56,4 +56,3 @@ Signing and verification run against local snapshots of the store. Revocation th
 
 ---
 
-*Standing rules that shaped this document: this plan corrects four flaws identified in an external implementation guide reviewed December 6, 2026 — external anchors framed as verification, an invented fixed audit duration, the missing snapshot-freshness bound, and absent key custody. No vendor prices appear in this document.*
