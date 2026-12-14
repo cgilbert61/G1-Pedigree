@@ -29,6 +29,23 @@ G1 Docket papers data at rest (what data is). **G1 Pedigree** papers what data *
 
 ---
 
+## Run in GitHub Actions (1-Minute Setup)
+
+Attest AI/data pipelines directly in CI using the official GitHub Action (**[cgilbert61/G1-Pedigree-Action@v1](https://github.com/cgilbert61/G1-Pedigree-Action)**) — works in any repo with zero dependency on G1 Docket or any other G1 tool:
+
+```yaml
+- uses: cgilbert61/G1-Pedigree-Action@v1
+  with:
+    manifest: pedigree-manifest.json
+    fail-on: unpapered
+```
+
+- Downloads a pinned, SHA-256-verified static `pedigree` binary (`cmd/pedigree`), injects GitHub run context (`repo`, `commit`, `run_id`, `human`), checks fingerprints & transitive revocation chains, and writes a plain-language derivation summary to `$GITHUB_STEP_SUMMARY`.
+- Pass an optional `signing-key` secret to emit and upload an **Ed25519 + ML-DSA-65 (FIPS 204)** dual-signed derivation record artifact (without a key, emits an unsigned summary only and states why no signed record was produced).
+- Local CLI usage: `pedigree attest --manifest pedigree-manifest.json --key pedigree-keys.json --out record.dsse.json --fail-on unpapered` and `pedigree verify --record record.dsse.json --pub pedigree-pub.json [--revocations revocations.json]`.
+
+---
+
 ## Visual Demonstration & Console Walkthrough
 
 See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the complete operational, pipeline, and incident-response workflow guide.
