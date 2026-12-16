@@ -359,11 +359,10 @@ type VerifyResult struct {
 
 // DSSEPAE computes DSSE Pre-Authentication Encoding bytes.
 func DSSEPAE(payloadType string, payload []byte) []byte {
-	header := fmt.Sprintf("DSSEv1 %d %s %d ", len(payloadType), payloadType, len(payload))
-	out := make([]byte, 0, len(header)+len(payload))
-	out = append(out, []byte(header)...)
-	out = append(out, payload...)
-	return out
+	var buf bytes.Buffer
+	fmt.Fprintf(&buf, "DSSEv1 %d %s %d ", len(payloadType), payloadType, len(payload))
+	buf.Write(payload)
+	return buf.Bytes()
 }
 
 // SignDSSE signs payloadBytes with Ed25519 and returns a legacy single-signed DSSEEnvelope.
